@@ -230,8 +230,13 @@ const localCanonicals = new Set(
 for (const sitemapUrl of sitemapUrls) {
   if (!localCanonicals.has(sitemapUrl)) errors.push(`sitemap URL has no matching local canonical: ${sitemapUrl}`);
 }
-for (const [canonical, expectedDate] of GEORGIAN_SITEMAP_DATES) {
-  if (sitemapRows.get(canonical) !== expectedDate) errors.push(`sitemap missing current Georgian URL/date: ${canonical}`);
+for (const [canonical, earliestDate] of GEORGIAN_SITEMAP_DATES) {
+  const date = sitemapRows.get(canonical);
+  // Later content releases legitimately advance lastmod. Still reject missing,
+  // malformed, stale or future dates instead of freezing the September release.
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < earliestDate || date > new Date().toISOString().slice(0,10)) {
+    errors.push(`sitemap missing current Georgian URL/date: ${canonical}`);
+  }
 }
 
 const georgianHomeLinks = new Set(georgianByUrl.get(`${DOMAIN}/ka/`)?.anchors.map((item) => item.href));

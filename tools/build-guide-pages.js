@@ -34,12 +34,21 @@ function cards(lang,ids,heading="h2"){
 }
 function homeSection(lang){
   const l=packs[lang].labels;
-  return `<!-- TRABZON_GUIDES_START --><section class="section__container home-guides" id="travel-guides" aria-labelledby="home-guides-title"><p class="guide-eyebrow">Pelit Park Hotel · Trabzon</p><h2 class="section__header" id="home-guides-title">${e(l.homeTitle)}</h2><p class="section__description">${e(l.homeIntro)}</p>${cards(lang,["where-to-stay","family-stays","hotel-prices"],"h3")}<a class="btn guide-all" href="${guidePath(lang)}">${e(l.all)}</a></section><!-- TRABZON_GUIDES_END -->`;
+  const priorities = {
+    tr: ['hotel-prices','family-stays','parking'],
+    en: ['family-stays','airport-arrival','parking'],
+    ar: ['family-stays','sea-view-rooms','hotel-prices'],
+    ka: ['forum-shopping','parking','family-stays'],
+    ru: ['forum-shopping','sea-view-rooms','parking'],
+    az: ['family-stays','hotel-prices','parking'],
+    fa: ['airport-arrival','direct-booking','family-stays'],
+  };
+  return `<!-- TRABZON_GUIDES_START --><section class="section__container home-guides" id="travel-guides" aria-labelledby="home-guides-title"><p class="guide-eyebrow">Pelit Park Hotel · Trabzon</p><h2 class="section__header" id="home-guides-title">${e(l.homeTitle)}</h2><p class="section__description">${e(l.homeIntro)}</p>${cards(lang,priorities[lang],"h3")}<a class="btn guide-all" href="${guidePath(lang)}">${e(l.all)}</a></section><!-- TRABZON_GUIDES_END -->`;
 }
 const supportingGuides={
-  rooms:["sea-view-rooms","direct-booking"],
-  airport:["airport-arrival","parking"],
-  forum:["forum-shopping","first-visit"],
+  rooms:["family-stays","sea-view-rooms","direct-booking"],
+  airport:["airport-arrival","parking","direct-booking"],
+  forum:["forum-shopping","parking","first-visit"],
   farabi:["work-and-visits","family-stays"]
 };
 function supportingSection(lang,key){
