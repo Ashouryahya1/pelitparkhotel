@@ -88,7 +88,7 @@
     Object.defineProperty(window,"pelitSales",{value:Object.freeze({request,signOut}),configurable:true});
     $("access-style").remove();document.head.appendChild(document.adoptNode(style));
     document.body.dataset.mode="domain";document.title="Yönetim paneli | Pelit Park Sales";
-    document.body.replaceChildren(...Array.from(parsed.body.childNodes,n=>document.adoptNode(n)));
+    document.body.replaceChildren(...Array.from(parsed.body.childNodes));
     const active=document.createElement("script");active.textContent=source;document.body.appendChild(active);
   }
   function explain(err){return err?.name==="TimeoutError" || err?.name==="TypeError"?"Bağlantı kurulamadı. Tekrar deneyin.":err.message;}
