@@ -296,9 +296,15 @@ body {
     overflow-x: hidden;
   }
 
+  .header .header__container h1 {
+    font-size: clamp(2.125rem, 9vw, 3rem);
+    overflow-wrap: anywhere;
+  }
+
   .header__container {
-    min-height: 62vh;
-    padding-block: 9rem 2rem !important;
+    /* Keep the headline in view on tall screens and full-page renders. */
+    min-height: min(62vh, 34rem);
+    padding-block: clamp(6.5rem, 15vh, 8rem) 2rem !important;
     display: flex;
     flex-direction: column;
     justify-content: center;
