@@ -1,0 +1,51 @@
+.arrival {
+  --bronze: #84582f;
+  color: #261e18;
+  background: #f7f3ed;
+  border-block: 1px solid #e5dccc;
+  text-align: start;
+  scroll-margin-top: 5rem;
+}
+.arrival__wrap {
+  display:grid;
+  gap:clamp(1.5rem,5vw,5rem);
+  padding:clamp(2rem,5vw,4rem) 1.25rem;
+  max-width:1200px;
+  margin-inline:auto;
+  align-items:center;
+  overflow-wrap:anywhere;
+}
+.arrival h2 {
+  font-size:clamp(1.4rem,2.6vw,2rem);
+  line-height:1.35;
+  font-weight:600;
+  margin:0 0 1rem;
+}
+.arrival p { font-size:1rem; color:#51483f; line-height:1.7; margin:.8rem 0 0; }
+.arrival dl { margin:0 }
+.arrival dl div {display:flex; gap:1rem; align-items:baseline; justify-content:space-between; border-bottom:1px solid #dcd0c0; padding:.6rem 0}
+.arrival dd { font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; margin:0 }
+.arrival .arrival__note {font-size:.925rem}
+.arrival__links { display:flex; gap:.75rem; flex-wrap:wrap; margin-top:1.35rem; }
+.arrival__links a {
+  display:inline-flex;
+  align-items:center;
+  gap:.6rem;
+  min-height:46px;
+  padding:.6rem 1rem;
+  border-radius:.35rem;
+  color:#fff;
+  background:#28211c;
+  border:1px solid #28211c;
+  font-weight:500;
+  text-decoration:none;
+}
+.arrival__links a + a { color:#28211c; background:transparent; }
+.arrival__links a:hover {background:var(--bronze);border-color:var(--bronze);color:white}
+.arrival__links a:focus-visible {outline:3px solid var(--bronze);outline-offset:4px}
+.arrival-strip {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.4rem 1.3rem; padding:1rem; background:#f7f3ed; color:#40362b; font-size:.95rem}
+.arrival-strip a {display:inline-flex;align-items:center; min-height:44px; color:#66421f; text-decoration:underline;text-underline-offset:.2em;overflow-wrap:anywhere}
+@media(min-width:850px){.arrival__wrap {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}}
+@media(max-width:440px){.arrival__links a{flex:1 1 100%;justify-content:center}.arrival-strip a:first-child{width:100%;justify-content:center;text-align:center}.arrival dl div{font-size:.91rem}}
+.arrival__guides {display:flex;flex-wrap:wrap;gap:0 1.2rem;margin-top:.75rem}
+.arrival__guides a {display:inline-flex;align-items:center;min-height:44px;color:#66421f;text-decoration:underline;text-underline-offset:.23em;font-size:.95rem}

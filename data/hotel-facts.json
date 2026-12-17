@@ -12,7 +12,13 @@
     "telephone": "+90 552 151 00 12",
     "email": "info@pelitparkhotel.com",
     "mapUrl": "https://maps.app.goo.gl/AkTMb2R6jq4rDqtZ6",
-    "instagramUrl": "https://www.instagram.com/pelitparkhotel"
+    "instagramUrl": "https://www.instagram.com/pelitparkhotel",
+    "yandexMapUrl": "https://yandex.com.tr/maps/org/pelit_park_hotel/51967524486/",
+    "geo": {
+      "latitude": 40.9930382,
+      "longitude": 39.7587444
+    },
+    "mapVerifiedOn": "2026-12-17"
   },
   "booking": {
     "engineUrl": "https://pelit-park.rezervasyonal.com/",
@@ -97,7 +103,16 @@
       "Forum Trabzon": 2,
       "Trabzon bus terminal": 3
     },
-    "travelTimesSource": "Management experience; approximate and traffic-dependent, not guaranteed."
+    "travelTimesSource": "Management experience; approximate and traffic-dependent, not guaranteed.",
+    "localTransport": {
+      "street": "Akif Saruhan Caddesi",
+      "dolmus": [
+        "Meydan",
+        "Moloz"
+      ],
+      "meydanMarker": "yellow roof sign",
+      "boarding": "in front of the hotel"
+    }
   },
   "notYetConfirmedForPublication": [
     "parking capacity and reserved-space policy",

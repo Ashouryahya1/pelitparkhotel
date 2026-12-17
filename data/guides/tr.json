@@ -27,13 +27,14 @@
   },
   "articles": {
     "where-to-stay": {
+      "updatedAt": "2026-12-17",
       "title": "Trabzon'da nerede kalınır? Meydan'a yakın, daha sakin bir konaklama",
       "description": "Pelit Park'ın Forum ve üniversite çevresindeki konumunu, kapı önünden geçen dolmuşları, ücretsiz otoparkı ve yaklaşık yolculuk sürelerini keşfedin.",
       "intro": "Trabzon gezisinde her gece Meydan'ın en hareketli sokaklarında kalmak zorunda değilsiniz. Pelit Park, Forum ve üniversite çevresinde sakin bir konaklama ile şehir merkezine ulaşımı bir araya getirir.",
       "sections": [
         [
           "Merkezi gezip sakin bir otele dönmek",
-          "Meydan, merkezi sokaklara doğrudan çıkmak isteyenlere uygundur; yoğun trafik, gürültü ve park yeri arayışı da bu tercihin parçasıdır. Misafirlerimiz sıklıkla merkeze gidip daha sakin bir çevreye dönmeyi seçer. Temizlik, rahat yeni yataklar ve aile sıcaklığındaki ortam en çok dile getirilen özelliklerimizdir.\n\nGoogle'daki yayımlanan misafir puanımız 5 üzerinden 4,9'dur. Puanın yanında misafirlerin ekibimize en çok anlattığı özellikler temizlik, rahatlık ve aile sıcaklığındaki ortamdır."
+          "Meydan, merkezi sokaklara doğrudan çıkmak isteyenlere uygundur; yoğun trafik, gürültü ve park yeri arayışı da bu tercihin parçasıdır. Misafirlerimiz sıklıkla merkeze gidip daha sakin bir çevreye dönmeyi seçer. Temizlik, rahat yeni yataklar ve aile sıcaklığındaki ortam en çok dile getirilen özelliklerimizdir.\n\nGoogle'daki yayımlanan misafir puanımız 5 üzerinden 4,8'dur. Puanın yanında misafirlerin ekibimize en çok anlattığı özellikler temizlik, rahatlık ve aile sıcaklığındaki ortamdır."
         ],
         [
           "Dört önemli noktaya yaklaşık süreler",
@@ -83,9 +84,9 @@
       ]
     },
     "hotel-prices": {
-      "title": "Trabzon Otel Fiyatları: Oda, Kahvaltı ve Ek Ücretler",
-      "description": "Pelit Park'ta ücretsiz otopark, kahvaltılı ve kahvaltısız fiyatlar, günlük 10 € ek yatak ve 5 € bebek yatağı ücretleriyle bütçenizi planlayın.",
-      "intro": "Konaklama bütçesinde oda bedelinin yanında bilinen ek hizmetleri de görmek gerekir. Pelit Park'ta otopark ücretsizdir; kahvaltılı veya yalnızca oda içeren rezervasyonlar bulunur. Ek yatak ücretleri de açıkça belirtilir.",
+      "title": "Trabzon Otel Fiyatları | Pelit Park’ta Oda ve Kahvaltı",
+      "description": "Pelit Park Hotel’de konaklama tarihlerinizi seçin. Oda tipine, kişi sayısına ve kahvaltı tercihine göre toplam fiyatı ve iptal koşullarını karşılaştırın.",
+      "intro": "İki kişi için bir gece mi, ailece birkaç gün mü? Güncel fiyatı görmek için giriş ve çıkış tarihlerini ve misafir sayısını seçin. Aynı odayı karşılaştırırken kahvaltının dahil olup olmadığına ve iptal koşullarına bakın. Toplam tutarı gece sayısına bölerek gecelik maliyeti bulabilirsiniz.",
       "sections": [
         [
           "Oda kategorileri neden farklıdır?",
@@ -140,7 +141,7 @@
           "fragment": "breakfast"
         }
       ],
-      "updatedAt": "2026-09-15"
+      "updatedAt": "2026-12-17"
     },
     "family-stays": {
       "title": "Trabzon'da aile konaklaması: üç kişilik oda ve iki odalı aile süiti",

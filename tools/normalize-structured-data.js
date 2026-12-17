@@ -28,7 +28,12 @@ function normalize(node) {
     node.name = facts.identity.name;
     node.telephone = facts.identity.telephone;
     node.email = facts.identity.email;
-    node.hasMap ||= facts.identity.mapUrl;
+    node.geo = { "@type": "GeoCoordinates", ...facts.identity.geo };
+    node.hasMap = [facts.identity.mapUrl, facts.identity.yandexMapUrl];
+    node.sameAs = [...new Set([...(Array.isArray(node.sameAs) ? node.sameAs : []),
+      facts.identity.instagramUrl, ...node.hasMap])];
+    node.checkinTime = facts.arrival.checkIn + ":00";
+    node.checkoutTime = facts.arrival.checkOut + ":00";
     if (Array.isArray(node.amenityFeature)) {
       node.amenityFeature = node.amenityFeature.filter((feature) => {
         const name = String(feature?.name || "").toLowerCase();
@@ -56,7 +61,8 @@ for (const file of filesUnder(ROOT).filter((item) => item.endsWith(".html"))) {
     const after = JSON.stringify(data);
     if (after === before) return full;
     changed = true;
-    return `${open}\n${JSON.stringify(data, null, 2)}\n    ${close}`;
+    // Preserve the original JSON formatting so generated single-line graphs stay compact.
+    return `${open}${json.match(/^\s*/)[0]}${JSON.stringify(data, null, json.trim().includes("\n") ? 2 : 0)}${json.match(/\s*$/)[0]}${close}`;
   });
   if (changed) {
     fs.writeFileSync(file, markup, "utf8");

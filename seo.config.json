@@ -5,7 +5,11 @@
     "tr": "/",
     "en": "/en/",
     "ar": "/ar/",
-    "ka": "/ka/"
+    "ka": "/ka/",
+    "ru": "/ru/",
+    "az": "/az/",
+    "fa": "/fa/",
+    "de": "/de/"
   },
   "defaultOGImage": "/assets/about.webp"
 }

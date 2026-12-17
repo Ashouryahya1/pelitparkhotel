@@ -1,7 +1,7 @@
 {
-  "source": "Figures supplied for publication by the hotel representative on 2026-09-11. Manually maintained; not an API feed or a live verification.",
+  "source": "Google Maps rating checked on 2026-12-17. Booking.com and completed bookings supplied by the hotel on 2026-09-11. Manually maintained.",
   "bookingRating": "9 / 10",
-  "googleRating": "4.9 / 5",
+  "googleRating": "4.8 / 5",
   "completedBookings": "6,000+",
   "labels": {
     "tr": {

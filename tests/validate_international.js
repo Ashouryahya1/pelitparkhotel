@@ -68,7 +68,7 @@ for(const lang of ["ru","az","fa"]) {
     assert.ok(graphs.some(g=>g["@type"]==="WebPage"&&g.url===url&&g.inLanguage===lang),relative+": localized WebPage");
   }
   for(const slug of slugs.slice(1)) assert.ok(home.includes(`href="/${lang}/${slug}"`),lang+": home links to all new pages");
-  for(const number of ["9 / 10","4.9 / 5","6,000+"]) assert.ok(home.includes(number),lang+": preserve owner-supplied statistics");
+  for(const number of ["9 / 10",require("../data/home-stats.json").googleRating,"6,000+"]) assert.ok(home.includes(number),lang+": preserve owner-supplied statistics");
   const roomPage=fs.readFileSync(path.join(root,lang,"room-types/index.html"),"utf8");
   for(const room of data.rooms){
     assert.match(room.description,/50/);
@@ -88,8 +88,8 @@ for(const lang of ["ru","az","fa"]){
     const sent=[];
     const link={href:"https://pelit-park.rezervasyonal.com/",getAttribute:()=>null};
     const context={
-      URL,
-      document:{documentElement:{lang:declared},addEventListener:(event,handler)=>{if(event==="click")click=handler;}},
+      URL, location:{hostname:"localhost"},
+      document:{readyState:"complete",documentElement:{lang:declared},addEventListener:(event,handler)=>{if(event==="click")click=handler;}},
       window:{location:{pathname:`/${lang}/room-types/`,href:`https://pelitparkhotel.com/${lang}/room-types/`},gtag:(...args)=>sent.push(args)}
     };
     vm.runInNewContext(tracking,context);

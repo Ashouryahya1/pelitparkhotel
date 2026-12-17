@@ -1,0 +1,96 @@
+{
+  "tr": {
+    "title": "Pelit Park Hotel’e nasıl gelinir?",
+    "street": "Akif Saruhan Caddesi’nde Pelit Park Hotel tabelasının altındaki cam kapıdan girin. Misafir otoparkı ücretsizdir. Yer bulamazsanız resepsiyona danışın.",
+    "bus": "Otelin önünden hem Meydan hem Moloz dolmuşları geçer. Şehir merkezindeki Meydan’a gitmek için sarı şapkalı dolmuşa binin.",
+    "in": "Giriş",
+    "out": "Çıkış",
+    "desk": "Resepsiyon",
+    "meal": "Açık büfe kahvaltı",
+    "tip": "Kahvaltı salonu için asansörde R’ye basın. Kahvaltının fiyata dahil olup olmadığı seçtiğiniz tarifeye bağlıdır.",
+    "airportGuide": "Havalimanından gece varış",
+    "visitGuide": "KTÜ ve Farabi ziyaretleri"
+  },
+  "en": {
+    "title": "Finding Pelit Park Hotel in Trabzon",
+    "street": "Look for the glass entrance under the Pelit Park Hotel sign on Akif Saruhan Caddesi. Parking is free for guests. If the spaces are full, ask reception for help.",
+    "bus": "Minibuses to both Meydan and Moloz pass the hotel. For Meydan, the main square, take the dolmuş with the yellow roof sign.",
+    "in": "Check-in",
+    "out": "Check-out",
+    "desk": "Reception",
+    "meal": "Breakfast buffet",
+    "tip": "Press R in the lift for the breakfast room. Check your rate to see whether breakfast is included.",
+    "airportGuide": "Late arrivals from the airport",
+    "visitGuide": "Visiting KTÜ and Farabi Hospital"
+  },
+  "ar": {
+    "title": "كيف تصل إلى فندق بيليت بارك في طرابزون؟",
+    "street": "مدخل الفندق هو الباب الزجاجي تحت لافتة Pelit Park Hotel في شارع أكيف ساروهان. المواقف مجانية للنزلاء، وإذا كانت ممتلئة فاسأل موظف الاستقبال عن مكان لسيارتك.",
+    "bus": "يمرّ أمام الفندق خطّان من الحافلات الصغيرة، أحدهما إلى الميدان والآخر إلى مولوز. للوصول إلى ميدان طرابزون اختر الحافلة ذات اللوحة الصفراء على السقف.",
+    "in": "تسجيل الدخول",
+    "out": "المغادرة",
+    "desk": "الاستقبال",
+    "meal": "بوفيه الإفطار",
+    "tip": "اضغط على زر R في المصعد للوصول إلى قاعة الإفطار. يعتمد شمول الإفطار على نوع الحجز.",
+    "airportGuide": "الوصول ليلًا من المطار",
+    "visitGuide": "زيارة جامعة كارادينيز ومستشفى فارابي"
+  },
+  "ru": {
+    "title": "Как найти Pelit Park Hotel в Трабзоне",
+    "street": "Вход со стороны улицы Akif Saruhan Caddesi, через стеклянные двери под вывеской Pelit Park Hotel. Для гостей парковка бесплатная. Если мест нет, обратитесь на стойку регистрации.",
+    "bus": "Мимо отеля ходят маршрутки до Мейдана и Молоза. Чтобы доехать до центральной площади Мейдан, выбирайте маршрутку с жёлтой табличкой на крыше.",
+    "in": "Заезд",
+    "out": "Выезд",
+    "desk": "Стойка регистрации",
+    "meal": "Завтрак «шведский стол»",
+    "tip": "Чтобы попасть в зал для завтрака, нажмите в лифте кнопку R. Включён ли завтрак в стоимость, зависит от тарифа.",
+    "airportGuide": "Ночной прилёт в Трабзон",
+    "visitGuide": "Визит в KTÜ и больницу Фараби"
+  },
+  "ka": {
+    "title": "როგორ მივიდეთ Pelit Park Hotel-ში",
+    "street": "Akif Saruhan Caddesi-ზე, Pelit Park Hotel-ის აბრის ქვეშ, მინის კარს დაინახავთ. სტუმრებისთვის პარკირება უფასოა. თუ ადგილი არ დაგხვდათ, მიმართეთ ადმინისტრატორს.",
+    "bus": "სასტუმროს წინ გადის მეიდანისა და მოლოზის მიკროავტობუსები. ცენტრალურ მოედანზე, მეიდანზე, მისასვლელად აირჩიეთ მიკროავტობუსი, რომელსაც სახურავზე ყვითელი ნიშანი აქვს.",
+    "in": "შესვლა",
+    "out": "გასვლა",
+    "desk": "რეგისტრატურა",
+    "meal": "საუზმე შვედური მაგიდით",
+    "tip": "საუზმის დარბაზში ასასვლელად ლიფტში დააჭირეთ ღილაკს R. საუზმე შედის თუ არა ფასში, დამოკიდებულია არჩეულ ტარიფზე.",
+    "airportGuide": "აეროპორტიდან ღამით ჩამოსვლა",
+    "visitGuide": "ვიზიტი KTÜ-სა და ფარაბის საავადმყოფოში"
+  },
+  "az": {
+    "title": "Trabzonda Pelit Park Hotelə necə gəlmək olar?",
+    "street": "Akif Saruhan küçəsində Pelit Park Hotel lövhəsinin altındakı şüşə qapıdan daxil olun. Qonaqlar üçün parkinq pulsuzdur. Boş yer yoxdursa, resepsiyaya müraciət edin.",
+    "bus": "Otelin qarşısından həm Meydana, həm də Moloza gedən mikroavtobuslar keçir. Meydana getmək üçün damında sarı lövhə olan mikroavtobusa minin.",
+    "in": "Giriş",
+    "out": "Çıxış",
+    "desk": "Resepsiya",
+    "meal": "Açıq bufet səhər yeməyi",
+    "tip": "Səhər yeməyi zalına qalxmaq üçün liftdə R düyməsini basın. Səhər yeməyinin qiymətə daxil olub-olmaması seçdiyiniz tarifdən asılıdır.",
+    "airportGuide": "Hava limanından gecə gəlişi",
+    "visitGuide": "KTÜ və Farabi xəstəxanasına səfər"
+  },
+  "fa": {
+    "title": "چطور به هتل پلیت پارک ترابزون برسیم؟",
+    "street": "در خیابان آکیف ساروهان، در شیشه‌ای زیر تابلوی Pelit Park Hotel ورودی هتل است. پارکینگ برای مهمانان رایگان است. اگر جای خالی نبود، از پذیرش راهنمایی بگیرید.",
+    "bus": "مینی‌بوس‌های هر دو مسیر میدان و مولوز از جلوی هتل عبور می‌کنند. برای رفتن به میدان اصلی شهر، سوار مینی‌بوسی شوید که روی سقفش تابلوی زرد دارد.",
+    "in": "تحویل اتاق",
+    "out": "تخلیه اتاق",
+    "desk": "پذیرش",
+    "meal": "بوفه صبحانه",
+    "tip": "برای رفتن به سالن صبحانه دکمه R را در آسانسور بزنید. صبحانه بسته به نوع رزرو در قیمت اتاق لحاظ می‌شود.",
+    "airportGuide": "رسیدن از فرودگاه در شب",
+    "visitGuide": "بازدید از دانشگاه کارادنیز و بیمارستان فارابی"
+  },
+  "de": {
+    "title": "So finden Sie das Pelit Park Hotel in Trabzon",
+    "street": "Der Eingang liegt an der Akif Saruhan Caddesi. Gehen Sie durch die Glastür unter dem Schild Pelit Park Hotel. Gäste parken kostenlos. Wenn alle Plätze belegt sind, hilft Ihnen die Rezeption.",
+    "bus": "Vor dem Hotel fahren Kleinbusse nach Meydan und Moloz vorbei. Zum zentralen Platz Meydan nehmen Sie den Dolmuş mit dem gelben Dachschild.",
+    "in": "Check-in",
+    "out": "Check-out",
+    "desk": "Rezeption",
+    "meal": "Frühstücksbuffet",
+    "tip": "Drücken Sie im Aufzug die Taste R für den Frühstücksraum. Ob das Frühstück inbegriffen ist, hängt vom gebuchten Tarif ab."
+  }
+}

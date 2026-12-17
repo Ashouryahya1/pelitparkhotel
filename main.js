@@ -152,23 +152,8 @@ const scrollRevealOption = {
   duration: 1000,
 };
 
-// header container
+// Keep the headline visible on the first paint.
 if (typeof ScrollReveal === "function") {
-  ScrollReveal().reveal(".header__container p", {
-    ...scrollRevealOption,
-  });
-
-  ScrollReveal().reveal(".header__container h1", {
-    ...scrollRevealOption,
-    delay: 500,
-  });
-
-  ScrollReveal().reveal(".header__container h2", {
-    ...scrollRevealOption,
-    delay: 600,
-  });
-
-
   // about container
   ScrollReveal().reveal(".about__image img", {
     ...scrollRevealOption,
