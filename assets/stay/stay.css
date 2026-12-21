@@ -687,3 +687,13 @@ body .pp-interactive.room__container .pp-beds{display:flex;justify-content:space
 .pp-beds i{display:inline-flex;padding:0 3px}
 .pp-beds svg{width:clamp(31px,4.45vw,66px);height:auto;stroke-width:1}
 .pp-beds span{display:block;margin-top:10px;font-size:.91rem}
+/* Reserve the bottom of a short first screen for the fixed stay picker.
+   The consent controls then follow the cover in normal reading order. */
+@media screen and (max-height:780px) {
+ body[data-stay="inside"] >header.subpage__header,
+ body[data-stay="campaign"] >header.hero {
+   min-height:100vh;
+   min-height:100svh;
+   padding-block:calc(var(--bar) + 24px) calc(112px + env(safe-area-inset-bottom));
+ }
+}
