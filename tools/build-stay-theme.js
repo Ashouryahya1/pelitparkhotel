@@ -7,6 +7,7 @@ const { ROOT, navigationLanguages, languageForPath, groups } = require("./lib/si
 const { languageSelector } = require("./lib/language-selector");
 const { forLanguage } = require("../assets/stay/labels");
 const { booking } = require("../data/hotel-facts.json");
+const { roomSelector, enhanceCollections } = require("./lib/stay-presentation");
 
 function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -58,7 +59,7 @@ function navigation(context) {
   const brand =
     '<a href="' +
     home +
-    '" class="brand" aria-label="Pelit Park Hotel" dir="ltr"><img src="/assets/stay/oak.svg" width="47" height="53" alt=""><span>Pelit Park<small>HOTEL</small></span></a>';
+    '" class="brand" aria-label="Pelit Park Hotel" dir="ltr"><img src="/assets/logo.png" width="637" height="392" alt="Pelit Park Hotel" decoding="async"></a>';
   const assistant = ["tr", "en", "ar"].includes(lang)
     ? '<button class="concierge" data-do="assistant">' + ico("spark") + '<bdi dir="ltr">Pelit AI</bdi></button>'
     : cta(d);
@@ -167,6 +168,13 @@ for (const file of files(ROOT)) {
     homes++;
     // The search form takes guests to the same engine with the selected stay.
     html = html
+      .replace(/<!-- STAY_OPTIONS_START -->[\s\S]*?<!-- STAY_OPTIONS_END -->/g, "")
+      .replace(/<link data-stay-options-css[^>]*>/g, "")
+      .replace(/<link data-home-hero[^>]*>/g, "")
+      .replace(
+        /<!-- HOME_BOOKING_START -->[\s\S]*?<!-- HOME_BOOKING_END -->/g,
+        "<!-- HOME_BOOKING_START --><!-- HOME_BOOKING_END -->",
+      )
       .replace(/<section class="section__container booking__container">[\s\S]*?<\/section>/g, "")
       .replace(/<div class="slide slide[12]"><\/div>/g, "");
     const rooms = html.match(
@@ -175,10 +183,11 @@ for (const file of files(ROOT)) {
     if (!rooms) throw Error("Missing room selector on " + route);
     html = html.replace(rooms, "");
     const marker = pp("room", '<div id="pp-rooms"></div>');
-    const content = marker + rooms + gallery(d);
+    const content = marker + roomSelector(rooms, lang) + gallery(d);
     const anchor = /<\/header>\s*<main\b[^>]*>/.test(html) ? /<\/header>\s*<main\b[^>]*>/ : /<\/header>/;
     html = html.replace(anchor, (part) => part + content);
   }
+  html = enhanceCollections(html, lang, isHome);
   const preload = isHome
     ? '<link rel="preload" as="image" href="/assets/stay/media/dusk-m.webp" media="(max-width:760px)" fetchpriority="high"><link rel="preload" as="image" href="/assets/stay/media/dusk.webp" media="(min-width:761px)" fetchpriority="high">'
     : "";

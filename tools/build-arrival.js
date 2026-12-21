@@ -46,7 +46,6 @@ function update(file) {
   const anchor = isHome ? (lang === "de" ? /<section\b[^>]*id="lage"[^>]*>[\s\S]*?<\/section>/ : /<!-- HOME_BOOKING_END -->/) : /<footer\b/;
   if (!anchor.test(html)) throw Error("Missing directions insertion point in " + route);
   html = html.replace(anchor, s => isHome ? s + block : block + s);
-  if (isHome) html = html.replace(/<meta\s+charset=[^>]+>/i, tag => tag + '<link data-home-hero rel="preload" href="/assets/room-1.webp" as="image" type="image/webp" fetchpriority="high" />');
   html = html.replace("</head>",styleTag+"</head>");
   if (html !== original) fs.writeFileSync(file,html);
 }

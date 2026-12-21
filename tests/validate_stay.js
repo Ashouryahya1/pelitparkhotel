@@ -52,15 +52,33 @@ function visit(dir) {
     }
     assert.equal($("#topbar .language-switcher__list a").length, homeSet.size, route);
     $("[data-stay-search]").each((_, a) => assert.equal(a.attribs.href, booking.engineUrl, route));
+    assert.equal($('#topbar .brand img[src="/assets/logo.png"]').length, 1, route + " original logo");
+    assert.equal($('img[src*="oak.svg"]').length, 0, route);
+    assert.equal($('.guide-card .pp-post-photo img[loading="lazy"]').length, $(".guide-card").length, route);
     const lang = languageForPath(route);
     assert.equal($(".concierge").length, ["ar", "en", "tr"].includes(lang) ? 1 : 0, route);
     if (homeSet.has(route)) {
       seen.add(route);
+      assert.equal($(".stay-options,section#rooms-and-rates").length, 0, route + " no duplicate room sections");
+      assert.equal($(".room__grid .pp-suite-art").length, 1, route);
+      assert.equal($(".room__grid .pp-room-meta").length, 4, route);
+      assert.equal($(".room__grid a.btn").length, 4, route);
+      if (lang !== "de") {
+        assert.equal($(".room__grid .pp-room-more").length, 4, route);
+        assert.equal($(".room__grid .pp-room-more[href$='#family-suite']").length, 1, route);
+        assert.equal(
+          $(".pp-place-art img[loading=lazy]").length,
+          $(".seo-location-links .goal__card,.georgian-intro .goal__card").length,
+          route,
+        );
+        assert.equal($(".pp-distances").length, 1, route);
+        assert.equal($(".pp-room-tools").length, 1, route);
+      }
       assert.equal($("#pp-hero [data-stay-search]").length, 1, route);
       assert.equal($('#pp-hero [data-do="guests"]').length, 1, route);
       assert.equal($('#pp-hero img[fetchpriority="high"]').length, 1, route);
       assert.equal($('#pp-gallery .photo img[src][loading="lazy"]').length, 4, route);
-      assert.equal($(".room__container .room__grid .room__card").length, lang === "de" ? 4 : 3, route);
+      assert.equal($(".room__container .room__grid .room__card").length, 4, route);
       assert.equal($("#arrival").length, 1, route);
     }
     pages++;

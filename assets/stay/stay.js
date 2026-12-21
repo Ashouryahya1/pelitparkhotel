@@ -14,6 +14,8 @@
       '<path fill="currentColor" stroke="none" d="M10 2q.7 9.9 9.5 10Q10.7 13 10 22 9.2 13 1 12 9.3 11.9 10 2ZM19 1q.4 4 4 4.4Q19.4 6 19 10q-.5-4-4-4.6Q18.5 5 19 1Zm.2 14q.4 3.2 3.4 3.6-3 .4-3.4 3.6-.7-3.2-3.4-3.6 2.8-.4 3.4-3.6Z"/>',
     search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
     cal: '<rect x="3" y="4.8" width="18" height="16.5" rx="3"/><path d="M7.5 2.5V7M16.5 2.5V7M3 10h18M7.5 14h.2m4.3 0h.2m4.2 0h.2m-9.1 3.5h.2m4.3 0h.2"/>',
+    sea: '<path d="M2 15q2-3 5 0t5 0 5 0 5 0M2 20q2-3 5 0t5 0 5 0 5 0M6 11a6 6 0 0 1 12 0M3 11h18"/>',
+    stairs: '<path d="M2 21h5v-5h5v-5h5V6h5M2 12 11 3M4 3h7v7"/>',
     people:
       '<circle cx="9" cy="7" r="3.6"/><path d="M2 20v-1a7 5.5 0 0 1 14 0v1M15 3.8a3.6 3.6 0 0 1 0 7m3 3.3q4 1.3 4 5.9"/>',
     play: '<path d="M7 5.1Q7 3.4 8.6 4.4l11 6.8q1.2.8 0 1.6l-11 6.8Q7 20.6 7 19Z" fill="currentColor" stroke="none"/>',
@@ -956,11 +958,7 @@
     if (!grid) return;
     const cards = [...grid.querySelectorAll(".room__card")];
     if (!cards.length) return;
-    const roomKeys = cards.map((card) => {
-      const src = card.querySelector("img")?.getAttribute("src") || "";
-      const match = /room-([123])\.webp/.exec(src);
-      return match ? rooms[Number(match[1]) - 1] : null;
-    });
+    const roomKeys = cards.map((card) => card.dataset.ppKey);
     const tabs = document.createElement("div");
     tabs.className = "pp-tabs";
     cards.forEach((card, i) => {
@@ -971,26 +969,17 @@
           lang
         ] || "Standard";
       btn.textContent =
-        { deluxe: "Deluxe", twin: "Twin", standard }[key] || card.querySelector("h3,h4")?.textContent;
+        card.dataset.tab ||
+        {
+          deluxe: { ar: "ديلوكس", fa: "دلوکس", ru: "Делюкс", ka: "დელუქსი" }[lang] || "Deluxe",
+          twin: { ar: "توين", fa: "توئین", ru: "Твин", ka: "ტვინი" }[lang] || "Twin",
+          standard,
+        }[key] ||
+        card.querySelector("h3,h4")?.textContent;
       tabs.append(btn);
       btn.addEventListener("click", () => show(i));
       const image = card.querySelector(".room__card__image");
-      if (!key || !image) {
-        // No verified family-suite photograph is available. Use bed symbols only.
-        if (lang === "de" && !image) {
-          const beds = document.createElement("div");
-          beds.className = "room__card__image pp-beds";
-          beds.innerHTML =
-            "<div>" +
-            icon("bed") +
-            "<span>1 Doppelbett</span></div><div>" +
-            icon("bed") +
-            icon("bed") +
-            "<span>2 Einzelbetten</span></div>";
-          card.prepend(beds);
-        }
-        return;
-      }
+      if (!image || !gallery.includes(key)) return;
       const zoom = document.createElement("button");
       zoom.className = "pp-zoom";
       zoom.setAttribute("aria-label", t("zoom"));
@@ -1166,8 +1155,27 @@
       coast.observe(arrival);
     } else loadCoast();
   }
+  function setupPlaces() {
+    const targets = $$("body[data-stay=home] :is(.seo-location-links, .georgian-intro) .goal__card");
+    if (!targets.length) return;
+    const highlight = (active) =>
+      targets.forEach((target) => target.toggleAttribute("data-current", target === active));
+    targets.forEach((target) => {
+      target.addEventListener("pointerenter", () => highlight(target));
+      target.addEventListener("focusin", () => highlight(target));
+      // The Georgian cards have two native links inside an article.
+      if (target.matches("article")) {
+        target.addEventListener("click", (event) => {
+          if (!event.target.closest("a") && !window.getSelection()?.toString())
+            target.querySelector("h3 a")?.click();
+        });
+      }
+    });
+    highlight(targets[0]);
+  }
   sync();
   setupRooms();
+  setupPlaces();
   scrollState();
   document.body.classList.add("pp-ready");
 })();
