@@ -24,7 +24,7 @@
 
   document.addEventListener("click", (event) => {
     const link = event.target.closest("a[href]");
-    if (!link) return;
+    if (!link || link.getAttribute('data-picker')) return;
 
     const eventName = inferredEvent(link);
     if (!eventName) return;
@@ -130,7 +130,7 @@
     document.addEventListener("click", event => {
       if (!active || !event.isTrusted) return;
       const link = event.target.closest?.("a[href]");
-      if (!link) return;
+      if (!link || link.getAttribute('data-picker')) return;
       const goal = metricaGoal(link);
       if (goal) window.ym(TAG, "reachGoal", goal, { page_language: lang });
     }, true);
@@ -186,12 +186,17 @@
     const reject = element("button", no);
     actions.append(accept, reject);
     panel.append(element("strong", title), detail, actions);
-    document.body.append(panel);
+    // Reserve a place for the first consent request outside the booking controls.
+    const intro = document.querySelector('body[data-stay="home"] > .pp-shell,body[data-stay="guide"] .guide-photo,body[data-stay="guide"] .guide-index .guide-intro,body[data-stay="inside"] > header,body[data-stay="campaign"] > header') || document.querySelector("body[data-stay] > header");
+    if (intro) {
+      panel.classList.add("pp-inline");
+      intro.after(panel);
+    } else document.body.append(panel);
 
     function position() {
       if (panel.hidden) return;
       let inset = 0;
-      for (const bar of document.querySelectorAll(".mobile-booking-bar,.georgian-mobile-bar,.language-suggestion")) {
+      for (const bar of document.querySelectorAll(".mobile-booking-bar,.georgian-mobile-bar,.language-suggestion,#sticky")) {
         const rect = bar.getBoundingClientRect();
         if (rect.height && getComputedStyle(bar).position === "fixed") inset = Math.max(inset, innerHeight - rect.top);
       }
@@ -213,7 +218,7 @@
       }
     }
 
-    prefs.addEventListener("click", () => { open(); reject.focus({preventScroll:true}); });
+    prefs.addEventListener("click", () => { panel.classList.remove("pp-inline"); document.body.append(panel); open(); reject.focus({preventScroll:true}); });
     accept.addEventListener("click", () => choose(true));
     reject.addEventListener("click", () => choose(false));
     window.addEventListener("resize", position, {passive:true});

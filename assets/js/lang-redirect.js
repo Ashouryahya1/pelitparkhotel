@@ -57,7 +57,9 @@
     });
 
     banner.append(message, link, close);
-    document.body.appendChild(banner);
+    const entry = document.querySelector('body[data-stay="home"] > .pp-shell');
+    if (entry) entry.after(banner);
+    else document.body.appendChild(banner);
   };
 
   if (document.readyState === "loading") {

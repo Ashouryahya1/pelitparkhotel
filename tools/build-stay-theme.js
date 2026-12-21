@@ -1,0 +1,218 @@
+// Final pass after localization. Only this file owns the generated presentation
+// blocks. Keep each page’s own copy, headings, footer, tracking and metadata.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { ROOT, navigationLanguages, languageForPath, groups } = require("./lib/site-languages");
+const { languageSelector } = require("./lib/language-selector");
+const { forLanguage } = require("../assets/stay/labels");
+const { booking } = require("../data/hotel-facts.json");
+
+function files(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (
+      ["node_modules", "sales", "assets", "tools", "tests", "outputs", "docs", "data", "translations"].includes(
+        e.name,
+      ) ||
+      e.name.startsWith(".")
+    )
+      return [];
+    const absolute = path.join(dir, e.name);
+    return e.isDirectory() ? files(absolute) : e.name === "index.html" ? [absolute] : [];
+  });
+}
+function asset(file) {
+  const hash = crypto
+    .createHash("sha256")
+    .update(fs.readFileSync(path.join(ROOT, "assets/stay", file)))
+    .digest("hex")
+    .slice(0, 12);
+  return "/assets/stay/" + file + "?v=" + hash;
+}
+const style = asset("stay.css"),
+  script = asset("stay.js"),
+  labels = asset("labels.js");
+const pp = (name, code) => "<!-- PP:" + name + " -->" + code + "<!-- /PP:" + name + " -->";
+const ico = (k) => '<i data-icon="' + k + '" aria-hidden="true"></i>';
+const link = (url, label, cls = "") =>
+  '<a href="' + url + '"' + (cls ? ' class="' + cls + '"' : "") + ">" + label + "</a>";
+const search = (d, cls) =>
+  '<a class="' +
+  cls +
+  '" data-stay-search href="' +
+  booking.engineUrl +
+  '" data-booking-event="booking_click">' +
+  ico("search") +
+  "<span>" +
+  d.find +
+  "</span></a>";
+const cta = (d) => '<a class="pp-book" href="' + booking.engineUrl + '" data-picker="in">' + d.book + "</a>";
+function navigation(context) {
+  const { home, isHome, lang, d, language, originalLinks } = context;
+  const rooms = home + "#pp-rooms";
+  const primary = [
+    [rooms, d.rooms],
+    [home + "#pp-gallery", d.gallery],
+    [home + "#arrival", d.location],
+  ];
+  const brand =
+    '<a href="' +
+    home +
+    '" class="brand" aria-label="Pelit Park Hotel" dir="ltr"><img src="/assets/stay/oak.svg" width="47" height="53" alt=""><span>Pelit Park<small>HOTEL</small></span></a>';
+  const assistant = ["tr", "en", "ar"].includes(lang)
+    ? '<button class="concierge" data-do="assistant">' + ico("spark") + '<bdi dir="ltr">Pelit AI</bdi></button>'
+    : cta(d);
+  // Preserve page-specific links, adding only the missing shortcuts to the menu.
+  const hasUrl = (url) => originalLinks.includes('href="' + url + '"');
+  const full = [];
+  if (
+    !hasUrl("#zimmer") &&
+    !hasUrl("#rooms") &&
+    !hasUrl(groups.rooms[lang]) &&
+    !originalLinks.includes(">" + d.rooms + "</a>")
+  )
+    full.push(primary[0]);
+  full.push(primary[1], [primary[2][0], d.arrival]);
+  if (groups.rooms[lang] && !hasUrl(groups.rooms[lang])) full.push([groups.rooms[lang], d.overview]);
+  if (lang !== "de" && !hasUrl(home + "guides/")) full.push([home + "guides/", d.guides]);
+  const shortcuts = full.map(([url, name]) => "<li>" + link(url, name) + "</li>").join("");
+  return `<div id="topbar" role="navigation" aria-label="${d.menu}">${brand}
+  <div id="mainnav">${primary.map(([url, name]) => link(url, name)).join("")}</div>
+  <div class="actions">${language}${assistant}
+  <details class="pp-menu"><summary aria-label="${d.menu}">${ico("menu")}</summary>
+   <div class="pp-drop"><ul class="pp-shortcuts">${shortcuts}</ul>
+   <ul class="pp-original">${originalLinks}</ul>
+   <div class="pp-direct">${cta(d)}${link(booking.whatsappUrl, d.whatsapp)}</div></div>
+  </details></div></div>`;
+}
+function hero(d) {
+  const field = (k, id, i) =>
+    `<button data-do="${k}" class="field"><i data-icon="${i}"></i><span><small>${d[k]}</small><strong id="${id}"></strong></span>${k === "guests" ? ico("down") : ""}</button>`;
+  return `<section id="pp-hero" class="pp-hero">
+  <div class="scenery"><div id="frames"><picture class="frame showing"><source media="(max-width:760px)" srcset="/assets/stay/media/dusk-m.webp"><img src="/assets/stay/media/dusk.webp" width="1672" height="941" fetchpriority="high" decoding="async" alt=""></picture></div></div>
+  <div class="story">
+   <p class="eyebrow">${d.city}</p>
+   <div class="pp-title" dir="ltr">Pelit Park <em>Hotel</em></div>
+   <button class="film" data-do="film">${ico("play")}<span>${d.film}</span></button>
+  </div>
+  <div class="reserve" aria-label="${d.book}">${field("in", "from", "cal")}${field("out", "to", "cal")}${field("guests", "howmany", "people")}${search(d, "search")}</div>
+  <div class="foot-controls">
+   <div class="shots" dir="ltr">
+    <button class="ring" data-do="prev" aria-label="${d.prev}">${ico("left")}</button>
+    <button class="ring" data-do="next" aria-label="${d.next}">${ico("right")}</button>
+    <div class="meter"><span id="shotN">01</span><span class="track"><span id="phase"></span></span><span>04</span></div>
+   </div>
+   <a href="#pp-rooms" class="discover" aria-label="${d.rooms}">${ico("down")}</a>
+   <button class="audio" aria-label="${d.audio}" data-do="audio"><span class="bars">${"<b></b>".repeat(8)}</span><span data-sound>${d.audio}</span></button>
+  </div>
+  <span class="sr" id="slideName" aria-live="polite">${d.dusk}</span>
+ </section>`;
+}
+function gallery(d) {
+  const photos = ["hotel", "lobby", "breakfast", "sea"].map((id, i) => {
+    const src = id === "lobby" ? "/assets/lobi.webp" : "/assets/stay/media/" + id + ".webp";
+    return `<a class="photo" href="${src}" data-pic="${i}"><img src="${src}" alt="" loading="lazy" decoding="async"><span>${d[id]}</span></a>`;
+  });
+  return pp(
+    "gallery",
+    `<section id="pp-gallery" class="pp-shell content gallery"><div class="gallery-head"><div><p class="tag">${d.gallery}</p><h2>${d.inside}</h2></div><button class="secondary" data-do="gallery">${ico("grid")}${d.all}</button></div><div class="mosaic">${photos.join("")}</div></section>`,
+  );
+}
+function persistent(d) {
+  return `<div class="mini-book" id="sticky" hidden><button data-do="in" id="tripDates" aria-label="${d.dates}"></button><button data-do="guests" id="tripGuests" aria-label="${d.guests}"></button>${search(d, "dark")}<a class="pp-wa" href="${booking.whatsappUrl}" aria-label="${d.whatsapp}">${ico("chat")}</a></div>
+  <dialog id="panel" aria-labelledby="panelTitle"></dialog><dialog id="picker" aria-labelledby="pickerTitle"></dialog><dialog id="viewer" aria-label="Pelit Park Hotel"></dialog>`;
+}
+function portrait(route) {
+  if (/room-types|booking|sea-view/.test(route)) return "room";
+  if (/airport|havaliman/.test(route)) return "airport";
+  if (/explore|tips|summer|batumi/.test(route)) return "nature";
+  if (/forum|farabi|hastanesi|hospital/.test(route)) return "coast";
+  if (/reviews|about/.test(route)) return "lobby";
+  return "city";
+}
+
+let count = 0,
+  homes = 0;
+for (const file of files(ROOT)) {
+  const route =
+    "/" +
+    path
+      .relative(ROOT, file)
+      .split(path.sep)
+      .join("/")
+      .replace(/index\.html$/, "");
+  const lang = languageForPath(route),
+    home = navigationLanguages[lang].home,
+    isHome = route === home,
+    d = forLanguage(lang);
+  let html = fs.readFileSync(file, "utf8");
+  if (!html.includes("<header") || !html.includes("<body")) continue;
+  const isAd = route === "/ar/google-ads/";
+  const type = isHome ? "home" : isAd ? "campaign" : route.includes("/guides/") ? "guide" : "inside";
+  const old = html.match(/<!-- PP:shell -->([\s\S]*?)<!-- \/PP:shell -->/)?.[1];
+  const nav = old || html.match(/<header\b[^>]*>[\s\S]*?(<nav\b[^>]*>[\s\S]*?<\/nav>)/)?.[1] || "";
+  const language =
+    nav.match(/<details class="language-switcher">[\s\S]*?<\/details>/)?.[0] || languageSelector(lang);
+  const originalLinks =
+    nav.match(/<ul\b[^>]*(?:id="nav-links"|class="pp-original")[^>]*>([\s\S]*?)<\/ul>/)?.[1] || "";
+  if (!originalLinks && !isAd) throw Error("Cannot locate native links: " + route);
+  html = html.replace(/<!-- PP:(head|shell|gallery|room) -->[\s\S]*?<!-- \/PP:\1 -->/g, "");
+  if (!old && nav) html = html.replace(nav, "");
+  html = html.replace(/<script[^>]*src=["']https:\/\/unpkg.com\/scrollreveal[^"']*["'][^>]*><\/script>/gi, "");
+  html = html.replace(
+    /<link\b[^>]*cdn\.jsdelivr\.net\/npm\/remixicon@4\.0\.0\/fonts\/remixicon\.css[^>]*>/g,
+    "",
+  );
+  if (isHome) {
+    homes++;
+    // The search form takes guests to the same engine with the selected stay.
+    html = html
+      .replace(/<section class="section__container booking__container">[\s\S]*?<\/section>/g, "")
+      .replace(/<div class="slide slide[12]"><\/div>/g, "");
+    const rooms = html.match(
+      /<section\b[^>]*class="[^"]*\broom__container\b[^"]*"[^>]*>[\s\S]*?<\/section>/,
+    )?.[0];
+    if (!rooms) throw Error("Missing room selector on " + route);
+    html = html.replace(rooms, "");
+    const marker = pp("room", '<div id="pp-rooms"></div>');
+    const content = marker + rooms + gallery(d);
+    const anchor = /<\/header>\s*<main\b[^>]*>/.test(html) ? /<\/header>\s*<main\b[^>]*>/ : /<\/header>/;
+    html = html.replace(anchor, (part) => part + content);
+  }
+  const preload = isHome
+    ? '<link rel="preload" as="image" href="/assets/stay/media/dusk-m.webp" media="(max-width:760px)" fetchpriority="high"><link rel="preload" as="image" href="/assets/stay/media/dusk.webp" media="(min-width:761px)" fetchpriority="high">'
+    : "";
+  const assets =
+    preload +
+    '<link rel="preload" as="font" href="/assets/stay/fonts/CormorantGaramond_400Regular.woff" type="font/woff" crossorigin><link rel="stylesheet" href="' +
+    style +
+    '"><script defer src="' +
+    labels +
+    '"></script><script defer src="' +
+    script +
+    '"></script>';
+  const shell =
+    '<div class="pp-shell">' +
+    navigation({ home, isHome, lang, d, language, originalLinks }) +
+    (isHome ? hero(d) : "") +
+    persistent(d) +
+    "</div>";
+  html = html
+    .replace("</head>", pp("head", assets) + "</head>")
+    .replace(
+      /<body\b[^>]*>/,
+      (body) =>
+        body.replace(/ data-stay="[^"]*" data-scene="[^"]*"/, "").slice(0, -1) +
+        ' data-stay="' +
+        type +
+        '" data-scene="' +
+        portrait(route) +
+        '">' +
+        pp("shell", shell),
+    );
+  // Avoid new empty lines when the sources are the previous build's pages.
+  html = html.replace(/[ \t]+(?=\r?\n)/g, "").replace(/(\r?\n){3,}/g, "$1$1");
+  fs.writeFileSync(file, html);
+  count++;
+}
+console.log("Applied Pelit Park’s shared design to " + count + " pages including " + homes + " homepages.");
