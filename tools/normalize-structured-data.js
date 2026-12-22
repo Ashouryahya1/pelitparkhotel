@@ -25,6 +25,7 @@ function normalize(node) {
   if (node["@type"] === "Hotel") {
     node["@id"] = HOTEL_ID;
     node.url = HOTEL_URL;
+    node.logo = HOTEL_URL + "assets/logo.png";
     node.name = facts.identity.name;
     node.telephone = facts.identity.telephone;
     node.email = facts.identity.email;

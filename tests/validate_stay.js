@@ -187,3 +187,77 @@ console.log(
     pages +
     " pages, eight localized search forms, dates, child ages, room suggestions and galleries.",
 );
+
+// Keep search landing pages aligned with the hotel's own facts and the selected stay.
+const { groups, guideGroups } = require("../tools/lib/site-languages");
+const render = (route) => cheerio.load(read(route + "index.html"));
+for (const lang of Object.keys(navigationLanguages)) {
+  const $ = render(navigationLanguages[lang].home);
+  assert.equal($(".pp-benefits span").length, 2, lang);
+  assert.equal($('meta[name="googlebot"][content="max-image-preview:large"]').length, 1, lang);
+  assert.equal($("#pp-hero .reserve[data-nosnippet]").length, 1, lang);
+}
+for (const lang of ["tr", "ar", "en"]) {
+  const $ = render(navigationLanguages[lang].home);
+  const statement = $(".pp-guest-voice blockquote").text().slice(1, -1);
+  const source = render(groups.reviews[lang]);
+  const guest = $(".pp-guest-voice figcaption bdi").first().text();
+  const excerpt = source("#booking-reviews article[data-review-author='" + guest + "']").text();
+  assert(
+    statement.length > 12 && excerpt.includes(statement),
+    lang + " review must match an attributed excerpt",
+  );
+  assert.equal($(".pp-guest-voice a").attr("href"), groups.reviews[lang] + "#booking-reviews");
+  assert.equal($(".pp-budget a").attr("href"), guideGroups["guide:hotel-prices"][lang]);
+  assert.equal($("meta[property='og:image']").attr("content"), "https://pelitparkhotel.com/assets/room-1.webp");
+  assert.equal($(".pp-context h1").length, 1, lang);
+  for (const [route, surface] of [
+    [guideGroups["guide:hotel-prices"][lang], "price_guide"],
+    [guideGroups["guide:airport-arrival"][lang], "arrival_guide"],
+    [groups.airport[lang], "airport_page"],
+  ]) {
+    const page = render(route),
+      box = page(".pp-ratebox");
+    assert.equal(box.length, 1, route + " one price control");
+    assert.equal(box.find("button[data-do=in] [data-rate-dates]").length, 1, route);
+    assert.equal(box.find("button[data-do=guests] [data-rate-people]").length, 1, route);
+    const button = box.find("a[data-stay-search][data-booking-event=booking_click]");
+    assert.equal(button.attr("data-surface"), surface, route);
+    assert.equal(button.attr("href"), booking.engineUrl, route);
+  }
+}
+// A rate check has its own source label and never counts as a confirmed stay.
+{
+  const calls = [];
+  let listener;
+  vm.runInNewContext(read("assets/js/booking-events.js"), {
+    URL,
+    location: { hostname: "localhost" },
+    document: {
+      readyState: "complete",
+      documentElement: { lang: "tr" },
+      addEventListener: (type, fn) => {
+        if (type === "click") listener = fn;
+      },
+    },
+    window: {
+      location: { pathname: "/", href: "https://pelitparkhotel.com/" },
+      gtag: (...args) => calls.push(args),
+    },
+  });
+  for (const value of ["arrival_guide", "airport_page", "price_guide", "arbitrary"]) {
+    const a = {
+      href: booking.engineUrl + "?Adult=3&Checkin=2030-01-01",
+      getAttribute: (key) => (key === "data-surface" ? value : null),
+    };
+    listener({ target: { closest: () => a } });
+    const [kind, name, params] = calls.at(-1);
+    assert.equal(kind, "event");
+    assert.equal(name, "booking_click");
+    assert.equal(params.click_surface, value === "arbitrary" ? "page" : value);
+    assert.equal(params.booking_confirmed, false);
+    assert(!JSON.stringify(params).includes("2030-01-01"));
+  }
+  assert.equal(calls.length, 4);
+}
+console.log("Checked nine inline rate pickers, three attributed guest excerpts and outbound click sources.");

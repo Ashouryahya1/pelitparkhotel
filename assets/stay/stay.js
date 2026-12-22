@@ -258,6 +258,18 @@
         ? '<bdi dir="ltr">' + short(stay.start) + " – " + short(stay.end) + "</bdi>"
         : "<span>" + brief(stay) + "</span>");
     $("#tripGuests").innerHTML = icon("people") + (stay.adult + stay.child);
+    // Keep the first on-page price action and the persistent bar in sync.
+    for (const el of $$("[data-rate-dates]")) {
+      const from = iso(stay.start),
+        to = iso(stay.end);
+      const sameMonth = from.slice(0, 7) === to.slice(0, 7);
+      const range = sameMonth
+        ? Number(from.slice(-2)) + " – " + dateLabel(stay.end)
+        : short(stay.start) + " – " + short(stay.end);
+      el.innerHTML = '<bdi dir="ltr">' + range + "</bdi>";
+      el.parentElement.closest("button").setAttribute("aria-label", t("dates") + " " + from + " – " + to);
+    }
+    for (const el of $$("[data-rate-people]")) el.textContent = people(stay.adult + stay.child);
     const url = bookingUrl(stay);
     for (const anchor of searchLinks) anchor.href = url;
   }
@@ -717,13 +729,17 @@
     else image.onload = show;
   }
 
+  const inlineRates = document.querySelectorAll(".pp-ratebox")[0];
   let pending = false;
   function scrollState() {
     const y = Math.max(0, window.scrollY),
       height = hero ? hero.clientHeight : innerHeight;
     const compact = hero ? y > height - 88 : y > 125;
     $("#topbar").classList.toggle("compact", compact);
-    $("#sticky").hidden = Boolean(hero && y < height - 115);
+    // Do not put the fixed CTA on top of the inline rate picker on small screens.
+    const bounds = inlineRates?.getBoundingClientRect();
+    const inlineVisible = bounds && bounds.bottom > 88 && bounds.top < height;
+    $("#sticky").hidden = Boolean((hero && y < height - 115) || inlineVisible);
     if (!compact && y > 100) closeMenus();
     if (hero && y < height + 10 && !reduced.matches) {
       const p = Math.min(y / height, 1);

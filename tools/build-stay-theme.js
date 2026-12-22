@@ -7,6 +7,7 @@ const { ROOT, navigationLanguages, languageForPath, groups } = require("./lib/si
 const { languageSelector } = require("./lib/language-selector");
 const { forLanguage } = require("../assets/stay/labels");
 const { booking } = require("../data/hotel-facts.json");
+const { benefitLine, enhanceSearch, copy: intentCopy } = require("./lib/search-intent");
 const { roomSelector, enhanceCollections } = require("./lib/stay-presentation");
 
 function files(dir) {
@@ -77,7 +78,7 @@ function navigation(context) {
   if (groups.rooms[lang] && !hasUrl(groups.rooms[lang])) full.push([groups.rooms[lang], d.overview]);
   if (lang !== "de" && !hasUrl(home + "guides/")) full.push([home + "guides/", d.guides]);
   const shortcuts = full.map(([url, name]) => "<li>" + link(url, name) + "</li>").join("");
-  return `<div id="topbar" role="navigation" aria-label="${d.menu}">${brand}
+  return `<div id="topbar" data-nosnippet role="navigation" aria-label="${d.menu}">${brand}
   <div id="mainnav">${primary.map(([url, name]) => link(url, name)).join("")}</div>
   <div class="actions">${language}${assistant}
   <details class="pp-menu"><summary aria-label="${d.menu}">${ico("menu")}</summary>
@@ -86,7 +87,7 @@ function navigation(context) {
    <div class="pp-direct">${cta(d)}${link(booking.whatsappUrl, d.whatsapp)}</div></div>
   </details></div></div>`;
 }
-function hero(d) {
+function hero(d, lang) {
   const field = (k, id, i) =>
     `<button data-do="${k}" class="field"><i data-icon="${i}"></i><span><small>${d[k]}</small><strong id="${id}"></strong></span>${k === "guests" ? ico("down") : ""}</button>`;
   return `<section id="pp-hero" class="pp-hero">
@@ -94,9 +95,10 @@ function hero(d) {
   <div class="story">
    <p class="eyebrow">${d.city}</p>
    <div class="pp-title" dir="ltr">Pelit Park <em>Hotel</em></div>
+   ${benefitLine(lang)}
    <button class="film" data-do="film">${ico("play")}<span>${d.film}</span></button>
   </div>
-  <div class="reserve" aria-label="${d.book}">${field("in", "from", "cal")}${field("out", "to", "cal")}${field("guests", "howmany", "people")}${search(d, "search")}</div>
+  <div class="reserve" data-nosnippet aria-label="${d.book}">${field("in", "from", "cal")}${field("out", "to", "cal")}${field("guests", "howmany", "people")}${search(d, "search")}</div>
   <div class="foot-controls">
    <div class="shots" dir="ltr">
     <button class="ring" data-do="prev" aria-label="${d.prev}">${ico("left")}</button>
@@ -120,7 +122,7 @@ function gallery(d) {
   );
 }
 function persistent(d) {
-  return `<div class="mini-book" id="sticky" hidden><button data-do="in" id="tripDates" aria-label="${d.dates}"></button><button data-do="guests" id="tripGuests" aria-label="${d.guests}"></button>${search(d, "dark")}<a class="pp-wa" href="${booking.whatsappUrl}" aria-label="${d.whatsapp}">${ico("chat")}</a></div>
+  return `<div class="mini-book" id="sticky" data-nosnippet hidden><button data-do="in" id="tripDates" aria-label="${d.dates}"></button><button data-do="guests" id="tripGuests" aria-label="${d.guests}"></button>${search(d, "dark")}<a class="pp-wa" href="${booking.whatsappUrl}" aria-label="${d.whatsapp}">${ico("chat")}</a></div>
   <dialog id="panel" aria-labelledby="panelTitle"></dialog><dialog id="picker" aria-labelledby="pickerTitle"></dialog><dialog id="viewer" aria-label="Pelit Park Hotel"></dialog>`;
 }
 function portrait(route) {
@@ -145,7 +147,8 @@ for (const file of files(ROOT)) {
   const lang = languageForPath(route),
     home = navigationLanguages[lang].home,
     isHome = route === home,
-    d = forLanguage(lang);
+    d = { ...forLanguage(lang) };
+  if (intentCopy[lang]) d.find = intentCopy[lang].rate;
   let html = fs.readFileSync(file, "utf8");
   if (!html.includes("<header") || !html.includes("<body")) continue;
   const isAd = route === "/ar/google-ads/";
@@ -188,10 +191,14 @@ for (const file of files(ROOT)) {
     html = html.replace(anchor, (part) => part + content);
   }
   html = enhanceCollections(html, lang, isHome);
+  html = enhanceSearch(html, lang, route, isHome, d);
   const preload = isHome
     ? '<link rel="preload" as="image" href="/assets/stay/media/dusk-m.webp" media="(max-width:760px)" fetchpriority="high"><link rel="preload" as="image" href="/assets/stay/media/dusk.webp" media="(min-width:761px)" fetchpriority="high">'
     : "";
+  // Permit larger previews of the hotel's photography on indexable pages.
+  const allowPreview = /<meta\b[^>]*name="robots"[^>]*content="index,follow"/i.test(html);
   const assets =
+    (allowPreview ? '<meta name="googlebot" content="max-image-preview:large">' : "") +
     preload +
     '<link rel="preload" as="font" href="/assets/stay/fonts/CormorantGaramond_400Regular.woff" type="font/woff" crossorigin><link rel="stylesheet" href="' +
     style +
@@ -203,7 +210,7 @@ for (const file of files(ROOT)) {
   const shell =
     '<div class="pp-shell">' +
     navigation({ home, isHome, lang, d, language, originalLinks }) +
-    (isHome ? hero(d) : "") +
+    (isHome ? hero(d, lang) : "") +
     persistent(d) +
     "</div>";
   html = html

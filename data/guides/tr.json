@@ -84,13 +84,13 @@
       ]
     },
     "hotel-prices": {
-      "title": "Trabzon Otel Fiyatları | Pelit Park’ta Oda ve Kahvaltı",
-      "description": "Pelit Park Hotel’de konaklama tarihlerinizi seçin. Oda tipine, kişi sayısına ve kahvaltı tercihine göre toplam fiyatı ve iptal koşullarını karşılaştırın.",
-      "intro": "İki kişi için bir gece mi, ailece birkaç gün mü? Güncel fiyatı görmek için giriş ve çıkış tarihlerini ve misafir sayısını seçin. Aynı odayı karşılaştırırken kahvaltının dahil olup olmadığına ve iptal koşullarına bakın. Toplam tutarı gece sayısına bölerek gecelik maliyeti bulabilirsiniz.",
+      "title": "Trabzon Otel Fiyatları ve Kahvaltı Seçenekleri",
+      "description": "Pelit Park Hotel’de iki kişilik oda fiyatlarını tarihinize göre görün. Ekonomik ve standart odaları, kahvaltı seçeneklerini ve iptal koşullarını karşılaştırın.",
+      "intro": "İki kişi için bir gece mi düşünüyorsunuz? Tarihinizi seçip müsait odaların fiyatlarına bakın. Aynı oda için önce kahvaltı dahil ve hariç seçenekleri, ardından iptal koşullarını karşılaştırın. Misafir otoparkı ücretsizdir.",
       "sections": [
         [
-          "Oda kategorileri neden farklıdır?",
-          "Standard Double bir çift kişilik yatak, Twin iki ayrı yatak sunar. Deniz manzaralı çift kişilik seçenek Deluxe Double'dır; aile süiti iki yatak odalıdır. Tüm odalarda yeni ve rahat yataklar, özel banyo ve 50 inç Smart TV vardır. Ekonomik oda fiyatı bütün kategorileri temsil etmez."
+          "Ekonomik, Standart veya Deluxe oda mı?",
+          "İki kişilik kısa bir konaklamada fiyat öncelikliyse, müsait olduğunda Ekonomik odayı değerlendirin. Daha fazla alan isterseniz Standart odaya da bakın. İki ayrı yatak için Twin, deniz manzaralı çift kişilik yatak için Deluxe Double uygundur. İki yatak odası ve iki ayrı banyo isteyenler için aile süiti de bulunur. Tüm odalarda özel banyo ve 50 inç Smart TV vardır."
         ],
         [
           "Üç günlük somut bir hesap",
@@ -101,8 +101,8 @@
           "08:00–11:00 arasında sunulan Türk açık büfesi, kahvaltı dahil fiyat seçildiğinde rezervasyona dahildir. Yalnızca oda fiyatları da vardır. Kahvaltı salonu deniz ve Boztepe manzaralıdır. Otel otoparkı için ayrıca ücret alınmaması, araçla gelen misafirlerin günlük giderlerini azaltır."
         ],
         [
-          "Fiyat kadar oda seçimi de önemlidir",
-          "Doğrudan iletişimde ekibimiz deniz manzarası, ayrı yatak veya aile süiti gibi ihtiyaçlara uygun seçeneği anlatır. Esnek düzenlemeler rezervasyon özelinde görüşülebilir. Gecelik oda fiyatı tarihe ve müsaitliğe göre değişir; güncel toplamı rezervasyon sisteminde görürsünüz."
+          "İptal seçeneği sizin için ne kadar değerli?",
+          "Gidiş tarihiniz değişebilirse, aynı oda ve aynı kahvaltı seçeneği için iptal edilebilir fiyat ile iadesiz fiyat arasındaki farka bakın. Ücretsiz iptal için son tarihi ve varsa kesintiyi rezervasyon koşullarında kontrol edin. Birden fazla gece kalacaksanız, tüm konaklama tutarını gece sayısına bölerek gecelik maliyeti bulabilirsiniz."
         ]
       ],
       "checklist": [
@@ -141,7 +141,7 @@
           "fragment": "breakfast"
         }
       ],
-      "updatedAt": "2026-12-17"
+      "updatedAt": "2026-12-22"
     },
     "family-stays": {
       "title": "Trabzon'da aile konaklaması: üç kişilik oda ve iki odalı aile süiti",

@@ -8,6 +8,17 @@
     return ["en", "ar", "ka", "ru", "az", "fa", "de"].includes(segment) ? segment : "tr";
   }
 
+  // Only fixed placement labels, never the chosen dates or guest details.
+  function surface(link) {
+    const slot = link.getAttribute("data-surface");
+    if (["arrival_guide", "price_guide", "airport_page"].includes(slot)) return slot;
+    if (link.closest?.(".reserve")) return "hero";
+    if (link.closest?.("#sticky")) return "sticky";
+    if (link.closest?.(".room__card")) return "room";
+    if (link.closest?.("footer")) return "footer";
+    return "page";
+  }
+
   function inferredEvent(link) {
     const explicit = link.getAttribute("data-booking-event");
     if (ALLOWED_EVENTS.has(explicit)) return explicit;
@@ -32,6 +43,7 @@
     const url = new URL(link.href, window.location.href);
     const parameters = {
       page_language: pageLanguage(),
+      click_surface: surface(link),
       page_path: window.location.pathname,
       link_host: url.hostname,
       link_path: url.pathname,
@@ -132,7 +144,7 @@
       const link = event.target.closest?.("a[href]");
       if (!link || link.getAttribute('data-picker')) return;
       const goal = metricaGoal(link);
-      if (goal) window.ym(TAG, "reachGoal", goal, { page_language: lang });
+      if (goal) window.ym(TAG, "reachGoal", goal, { page_language: lang, click_surface: surface(link) });
     }, true);
 
     const [title, notice, yes, no, privacy, settings] = messages[lang] || messages.en;
@@ -170,8 +182,9 @@
     prefs.id = "pp-ym-settings";
     const footer = document.querySelector(".footer__bar") || document.querySelector("footer") || document.body;
     footer.append(prefs);
-    const panel = element("aside", "");
+    const panel = element("section", "");
     panel.id = "pp-ym-notice";
+    panel.setAttribute("data-nosnippet", "");
     panel.hidden = true;
     panel.dir = ["ar", "fa"].includes(lang) ? "rtl" : "ltr";
     panel.setAttribute("aria-label", title);

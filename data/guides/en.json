@@ -84,9 +84,9 @@
       ]
     },
     "hotel-prices": {
-      "title": "Trabzon Hotel Prices: Rooms, Breakfast and Extra Costs",
-      "description": "Understand Pelit Park's room-only and breakfast rates, free parking, €10 daily extra beds and €5 baby cots, with a worked three-night family example.",
-      "intro": "A useful hotel budget starts with real inclusions and known extras. At Pelit Park, parking is free, breakfast can be included or excluded from the room rate, and the charges for an additional bed or baby cot are clear. This makes it easier to budget beyond the first price in a search result.",
+      "title": "Trabzon Hotel Prices With and Without Breakfast",
+      "description": "Check rates for your stay at Pelit Park Hotel. Compare rooms with and without breakfast, cancellation terms and the cost of an extra bed.",
+      "intro": "Choose your dates and number of guests to see available rooms. Compare the same room with and without breakfast, then check what changes if you need to cancel. Parking is free for hotel guests.",
       "sections": [
         [
           "What the room price buys",
@@ -141,7 +141,7 @@
           "fragment": "breakfast"
         }
       ],
-      "updatedAt": "2026-09-15"
+      "updatedAt": "2026-12-22"
     },
     "family-stays": {
       "title": "Family rooms in Trabzon: a two-bedroom suite or a room for three",
@@ -319,21 +319,21 @@
       ]
     },
     "airport-arrival": {
-      "title": "Trabzon Airport arrival: a nearby hotel with free early check-in",
-      "description": "Pelit Park is about five minutes from Trabzon Airport by car in usual conditions, with 24-hour reception, luggage storage and free early access from 09:00 if ready.",
-      "intro": "After a flight, the useful questions are simple: how far is the hotel, will someone welcome you, and what happens if you arrive early? Pelit Park is approximately five minutes from Trabzon Airport by car in usual conditions, and reception is staffed 24 hours.",
+      "title": "Landing at Trabzon Airport After Midnight?",
+      "description": "Landing at Trabzon Airport after midnight? See which night to book, how to reach Pelit Park by taxi and when early check-in is possible.",
+      "intro": "If you land at Trabzon Airport at 1 am on Saturday and want to sleep straight away, book Friday night and tell reception you’ll arrive late. A Saturday check-in normally starts at 2 pm. Pelit Park Hotel has a 24-hour front desk.",
       "sections": [
         [
-          "The short airport-to-hotel journey",
-          "The airport is one of the reasons guests choose this part of Trabzon. Management's approximate driving estimate is five minutes, depending on traffic. Reception can call a taxi for your departure and help you communicate your destination. This is taxi assistance; a private airport transfer is not included automatically with the room. The airport's official transport page is linked below."
+          "Getting here from Trabzon Airport (TZX)",
+          "The airport is about five minutes from Pelit Park Hotel by car in normal traffic. Take a taxi from the terminal and show the driver the hotel name and address on Akif Saruhan Caddesi in Ortahisar. If you’re driving, follow the passage beside the hotel entrance to the free guest parking at the back. Ask reception for help if the spaces are full."
         ],
         [
           "Free early check-in from 09:00 when available",
           "Normal check-in is 14:00. If a room is available and ready, we offer early check-in from 09:00 without an extra fee. When a room is not yet ready, reception can keep your luggage while you go out. This gives you an option for the morning without treating early room access as guaranteed."
         ],
         [
-          "Late flights and the first night's reservation",
-          "Reception works around the clock, with Turkish, English and Arabic communication available within the team. Translation tools help with other languages. A very late flight does not mean the hotel closes, but the room must be booked for the night you intend to use. Arrival shortly after midnight is different from the normal afternoon check-in for that calendar date."
+          "What to tell reception if your flight is late",
+          "Send your booking name, the night you reserved and your estimated arrival time to reception. Include the day of the week if the date changes during your flight. For example, “We booked Friday night and expect to arrive at 1 am on Saturday.” If your flight is delayed again, let us know so the team can check the arrangements for your stay."
         ],
         [
           "A gentle first morning and the return flight",
@@ -374,7 +374,8 @@
           "target": "rooms",
           "fragment": "breakfast"
         }
-      ]
+      ],
+      "updatedAt": "2026-12-22"
     },
     "forum-shopping": {
       "title": "Near Forum Trabzon: walking, shopping and everyday essentials",

@@ -33,8 +33,9 @@
 
   const showSuggestion = () => {
     if (document.querySelector(".language-suggestion")) return;
-    const banner = document.createElement("aside");
+    const banner = document.createElement("section");
     banner.className = "language-suggestion";
+    banner.setAttribute("data-nosnippet", "");
     banner.setAttribute("aria-label", copy.message);
 
     const message = document.createElement("span");
