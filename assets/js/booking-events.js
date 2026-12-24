@@ -112,11 +112,63 @@
     return clean.href;
   }
 
+  // Paid Yandex clicks only. Earlier permissions to count outbound clicks do
+  // not authorize measurement of a purchase.
+  const campaignSlot = "pp.ym.paid.1";
+  function paidClick(choice) {
+    try {
+      if (!choice?.allow || !choice.booking || !(choice.until > Date.now())) {
+        sessionStorage.removeItem(campaignSlot);
+        return "";
+      }
+      const query = new URL(location.href).searchParams;
+      const click = query.get("yclid");
+      if (/^[0-9]{6,40}$/.test(click)) {
+        sessionStorage.setItem(campaignSlot, JSON.stringify({click, until: Date.now() + 1800000}));
+        return click;
+      }
+      if (query.has("gclid") || (query.has("utm_source") && query.get("utm_source") !== "yandex")) {
+        sessionStorage.removeItem(campaignSlot);
+        return "";
+      }
+      const entry = JSON.parse(sessionStorage.getItem(campaignSlot));
+      if (entry && entry.until > Date.now() && /^[0-9]{6,40}$/.test(entry.click)) return entry.click;
+    } catch (_) {}
+    return "";
+  }
+  function linkPaidBooking(link) {
+    const click = paidClick(getChoice());
+    if (!click) return;
+    const destination = new URL(link.href);
+    if (destination.origin !== "https://pelit-park.rezervasyonal.com") return;
+    const prior = {rel: link.rel, policy: link.referrerPolicy, href: link.href};
+    destination.searchParams.set("yclid", click);
+    destination.searchParams.set("ppym", String(Date.now()));
+    link.relList.add("noopener");
+    link.relList.remove("noreferrer");
+    link.referrerPolicy = "origin";
+    link.href = destination.href;
+    setTimeout(() => {
+      if (link.href === destination.href) link.href = prior.href;
+      else {
+        const current = new URL(link.href);
+        if (current.searchParams.get("ppym") === destination.searchParams.get("ppym")) {
+          current.searchParams.delete("yclid");
+          current.searchParams.delete("ppym");
+          link.href = current.href;
+        }
+      }
+      link.rel = prior.rel;
+      link.referrerPolicy = prior.policy;
+    }, 0);
+  }
+
   function setupMetrica() {
     if (!["pelitparkhotel.com", "www.pelitparkhotel.com"].includes(location.hostname) || document.getElementById("pp-ym-settings")) return;
     const lang = pageLanguage();
     let active = false;
     function start() {
+      paidClick(getChoice());
       if (active) return;
       const src = "https://mc.yandex.ru/metrika/tag.js?id=" + TAG;
       window.ym = window.ym || function () {
@@ -144,6 +196,7 @@
       const link = event.target.closest?.("a[href]");
       if (!link || link.getAttribute('data-picker')) return;
       const goal = metricaGoal(link);
+      if (goal === "booking_click") linkPaidBooking(link);
       if (goal) window.ym(TAG, "reachGoal", goal, { page_language: lang, click_surface: surface(link) });
     }, true);
 
@@ -188,7 +241,17 @@
     panel.hidden = true;
     panel.dir = ["ar", "fa"].includes(lang) ? "rtl" : "ltr";
     panel.setAttribute("aria-label", title);
-    const detail = element("p", notice + " ");
+    const bookingNotice = {
+      "tr": "Yandex reklamından geldiyseniz onaylanan rezervasyonun tutarı ve para birimi de ölçülür. Adınız ve rezervasyon numaranız paylaşılmaz.",
+      "en": "For Yandex ad visits we also measure confirmed booking value and currency. We do not send your name or booking number.",
+      "ru": "Для переходов из рекламы Яндекса мы также передаём сумму и валюту подтверждённого бронирования без имени и номера брони.",
+      "ar": "إذا جئت من إعلان ياندكس، نشارك مع ياندكس أيضًا قيمة الحجز المؤكد وعملته دون اسمك أو رقم حجزك.",
+      "az": "Yandex reklamından gəldikdə təsdiqlənmiş rezervasiyanın məbləği və valyutası da ölçülür. Adınız və rezervasiya nömrəniz ötürülmür.",
+      "de": "Bei Besuchen über Yandex-Anzeigen messen wir auch Betrag und Währung bestätigter Buchungen. Ihr Name und Ihre Buchungsnummer werden nicht übermittelt.",
+      "ka": "თუ Yandex-ის რეკლამიდან გადმოხვედით, ასევე გავაზიარებთ დადასტურებული ჯავშნის თანხასა და ვალუტას, თქვენი სახელისა და ჯავშნის ნომრის გარეშე.",
+      "fa": "اگر از تبلیغات یاندکس آمده‌اید، مبلغ و ارز رزرو تأییدشده نیز بدون نام و شماره رزرو شما به یاندکس ارسال می‌شود."
+    };
+    const detail = element("p", notice + " " + (bookingNotice[lang] || bookingNotice.en) + " ");
     const policy = element("a", privacy);
     policy.href = "https://yandex.com.tr/legal/confidential";
     policy.target = "_blank";
@@ -221,9 +284,10 @@
     }
     function choose(allow) {
       try {
-        localStorage.setItem(consentKey, JSON.stringify({allow, until: Date.now() + lifetime}));
+        localStorage.setItem(consentKey, JSON.stringify({allow, booking: allow, until: Date.now() + lifetime}));
       } catch (_) {}
       panel.hidden = true;
+      if (!allow) paidClick(null);
       if (allow) start();
       else if (active) {
         active = false;
