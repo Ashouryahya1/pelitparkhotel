@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Booking measurement</title>
+<script>
+(function(){
+  "use strict";
+  const engine="https://pelit-park.rezervasyonal.com";
+  if(parent===window||location.origin!=="https://pelitparkhotel.com")return;
+  function receive(event){
+    if(event.origin!==engine||event.source!==parent)return;
+    const data=event.data;
+    if(!data||data.kind!=="pp:confirmed"||!/^[0-9]{6,40}$/.test(data.click))return;
+    if(!Number.isFinite(data.amount)||data.amount<=0||!/^(TRY|USD|EUR|GBP|SAR)$/.test(data.currency))return;
+    window.removeEventListener("message",receive);
+    const counter=115053960;
+    const ym=window.ym=function(){(ym.a=ym.a||[]).push(arguments)};
+    ym.l=Date.now();
+    const url=new URL("/booking-confirmed",location.origin);
+    url.searchParams.set("yclid",data.click);
+    ym(counter,"init",{url:url.href,referrer:"",clickmap:false,trackLinks:false,webvisor:false,
+      ecommerce:false,sendTitle:false,accurateTrackBounce:false});
+    ym(counter,"reachGoal","booking_confirmed",{order_price:data.amount,currency:data.currency},function(){
+      parent.postMessage("pp:sent",engine);
+    });
+    const tag=document.createElement("script");
+    tag.async=true;tag.src="https://mc.yandex.ru/metrika/tag.js?id="+counter;
+    tag.referrerPolicy="no-referrer";document.head.appendChild(tag);
+  }
+  window.addEventListener("message",receive);
+  parent.postMessage("pp:ready",engine);
+})();
+</script>
+</html>
