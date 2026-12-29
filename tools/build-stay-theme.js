@@ -87,11 +87,12 @@ function navigation(context) {
    <div class="pp-direct">${cta(d)}${link(booking.whatsappUrl, d.whatsapp)}</div></div>
   </details></div></div>`;
 }
+const heroImage = "/assets/room-1.webp";
 function hero(d, lang) {
   const field = (k, id, i) =>
     `<button data-do="${k}" class="field"><i data-icon="${i}"></i><span><small>${d[k]}</small><strong id="${id}"></strong></span>${k === "guests" ? ico("down") : ""}</button>`;
   return `<section id="pp-hero" class="pp-hero">
-  <div class="scenery"><div id="frames"><picture class="frame showing"><source media="(max-width:760px)" srcset="/assets/stay/media/dusk-m.webp"><img src="/assets/stay/media/dusk.webp" width="1672" height="941" fetchpriority="high" decoding="async" alt=""></picture></div></div>
+  <div class="scenery"><div id="frames"><picture class="frame showing"><img src="${heroImage}" width="1600" height="1160" fetchpriority="high" decoding="async" alt=""></picture></div></div>
   <div class="story">
    <p class="eyebrow">${d.city}</p>
    <div class="pp-title" dir="ltr">Pelit Park <em>Hotel</em></div>
@@ -108,7 +109,7 @@ function hero(d, lang) {
    <a href="#pp-rooms" class="discover" aria-label="${d.rooms}">${ico("down")}</a>
    <button class="audio" aria-label="${d.audio}" data-do="audio"><span class="bars">${"<b></b>".repeat(8)}</span><span data-sound>${d.audio}</span></button>
   </div>
-  <span class="sr" id="slideName" aria-live="polite">${d.dusk}</span>
+  <span class="sr" id="slideName" aria-live="polite">${d.deluxe}</span>
  </section>`;
 }
 function gallery(d) {
@@ -174,6 +175,7 @@ for (const file of files(ROOT)) {
       .replace(/<!-- STAY_OPTIONS_START -->[\s\S]*?<!-- STAY_OPTIONS_END -->/g, "")
       .replace(/<link data-stay-options-css[^>]*>/g, "")
       .replace(/<link data-home-hero[^>]*>/g, "")
+      .replace(`<link rel="preload" as="image" href="${heroImage}" />`, "")
       .replace(
         /<!-- HOME_BOOKING_START -->[\s\S]*?<!-- HOME_BOOKING_END -->/g,
         "<!-- HOME_BOOKING_START --><!-- HOME_BOOKING_END -->",
@@ -193,7 +195,7 @@ for (const file of files(ROOT)) {
   html = enhanceCollections(html, lang, isHome);
   html = enhanceSearch(html, lang, route, isHome, d);
   const preload = isHome
-    ? '<link rel="preload" as="image" href="/assets/stay/media/dusk-m.webp" media="(max-width:760px)" fetchpriority="high"><link rel="preload" as="image" href="/assets/stay/media/dusk.webp" media="(min-width:761px)" fetchpriority="high">'
+    ? `<link rel="preload" as="image" href="${heroImage}" fetchpriority="high">`
     : "";
   // Permit larger previews of the hotel's photography on indexable pages.
   const allowPreview = /<meta\b[^>]*name="robots"[^>]*content="index,follow"/i.test(html);

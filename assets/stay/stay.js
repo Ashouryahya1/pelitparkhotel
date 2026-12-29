@@ -184,7 +184,7 @@
     }[id];
     return "/assets/" + (original || "stay/media/" + id) + ".webp";
   };
-  const heroPhotos = ["dusk", "deluxe", "lobby", "coast"];
+  const heroPhotos = ["deluxe", "dusk", "lobby", "coast"];
   const gallery = ["hotel", "lobby", "breakfast", "sea", "deluxe", "twin", "standard", "detail", "bed"];
   const film = ["dusk", "hotel", "lobby", "deluxe", "detail", "twin", "breakfast", "sea", "coast", "town"];
   const panel = $("#panel"),
@@ -710,10 +710,13 @@
     let next = $("#frame" + shot);
     if (!shot) next = $(".frame");
     if (!next) {
+      const isDusk = heroPhotos[shot] === "dusk";
       next = document.createElement("picture");
-      next.className = "frame";
+      next.className = isDusk ? "frame frame-dusk" : "frame";
       next.id = "frame" + shot;
-      next.innerHTML = '<img decoding="async" alt="" src="' + media(heroPhotos[shot]) + '">';
+      next.innerHTML =
+        (isDusk ? '<source media="(max-width:760px)" srcset="' + media("dusk-m") + '">' : "") +
+        '<img decoding="async" alt="" src="' + media(heroPhotos[shot]) + '">';
       $("#frames").append(next);
     }
     const target = shot;
