@@ -10,7 +10,7 @@ const store = bookingStore(postgres(env("SUPABASE_DB_URL"), {
 }));
 const provider = createProvider({
   mode: "key", hotel: "30560", secret: atob(env("PP_WEB_ELEKTRA_KEY_B64")),
-});
+}, fetch, (info: unknown) => console.warn("pelit-web-booking: provider rejection", JSON.stringify(info)));
 const service = bookingService(provider, env("PP_WEB_MODE") === "live", store);
 const handler = bookingHandler({
   service, clientKey: JSON.parse(env("SUPABASE_PUBLISHABLE_KEYS") || "{}").default,

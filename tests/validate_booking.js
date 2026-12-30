@@ -2,7 +2,7 @@
 // All upstream calls are fakes. No credentials or live reservations involved.
 const assert = require("node:assert/strict");
 const { DatabaseSync } = require("node:sqlite");
-const { validStay, hotelDay, offerFor, createProvider } = require("../supabase/functions/_shared/elektra-booking.mjs");
+const { validStay, hotelDay, offerFor, createProvider, rejectionInfo } = require("../supabase/functions/_shared/elektra-booking.mjs");
 const { validGuest, bookingService } = require("../supabase/functions/_shared/booking-service.mjs");
 const { splitPayment, hostedGateway, paths } = require("../tools/lib/payment-gateway");
 const { normalizeProfile, profileRoutes } = require("../tools/lib/booking-profiles");
@@ -38,7 +38,7 @@ async function testRates() {
     assert.equal(offerFor({ ...row, ...invalid }, stay, 30560), null);
   }
   let logins = 0, writes = 0;
-  const sentTitles = [];
+  const sentGroups = [];
   const fake = async (url, opts) => {
     if (url.endsWith("/login")) {
       logins++;
@@ -58,10 +58,11 @@ async function testRates() {
     assert.equal(payload["payment-type"], 2);
     assert.equal(payload["total-price"], 125.3);
     assert.equal(payload["contact-phone"], guest.phone);
-    const [person] = payload["guest-list"];
-    sentTitles.push(person["title-id"]);
-    assert.deepEqual(Object.keys(person).sort(), ["birthday", "name", "surname", "title-id"]);
-    assert.equal(person.birthday, guest.birthday);
+    assert.equal(payload["contact-first-name"], guest.first);
+    assert.equal(payload["contact-last-name"], guest.last);
+    assert.equal(payload["adult-count"], 2);
+    assert(!("guest-list" in payload));
+    sentGroups.push(payload["adult-count"]);
     assert.equal(payload["younger-child-count"], 1);
     assert(!("nationality" in payload || "contact-email" in payload));
     return Response.json({ success: true, "reservation-id": 740 });
@@ -103,7 +104,65 @@ async function testRates() {
   const second = await live.search(stay);
   const ms = await live.confirm({ ...input, ticket: second.ticket, guest: { ...profile, title: "ms" } });
   assert.equal(ms.status, "confirmed");
-  assert.deepEqual(sentTitles, [0, 1]);
+  assert.deepEqual(sentGroups, [2, 2]);
+}
+
+async function testGuestListCompleteness() {
+  const payloads = [];
+  const provider = createProvider({ hotel: "30560", mode: "key", secret: "example" }, async (url, opts) => {
+    if (url.endsWith("/login")) return Response.json({ success: true, jwt: "temp" });
+    assert(url.endsWith("/createReservation"));
+    const body = JSON.parse(opts.body);
+    payloads.push(body);
+    const totalGuests = body["adult-count"] + body["elder-child-count"] + body["younger-child-count"] + body["baby-count"];
+    if (body["guest-list"] && body["guest-list"].length !== totalGuests) {
+      return Response.json({ success: false, message: "guest-list's (adults and children) count doesn't match" }, { status: 400 });
+    }
+    return Response.json({ success: true, "reservation-id": 555 });
+  });
+  for (const [adults, ages, title, pax] of [
+    [1, [], "mr"], [1, [], "ms"], [2, [], "mr"], [3, [], "ms"], [4, [], "mr"],
+    [1, [6], "ms", { "younger-child-count": 1 }],
+    [2, [1, 10], "mr", { "baby-count": 1, "elder-child-count": 1 }],
+  ]) {
+    const result = await provider.reserve({ ...stay, adults, ages }, { ...rate, pax }, { ...guest, title }, "TEST");
+    assert.equal(result.status, "confirmed");
+    const body = payloads.at(-1);
+    assert.equal(body["adult-count"], adults);
+    assert.equal(body["contact-first-name"], guest.first);
+    assert.equal(body["contact-last-name"], guest.last);
+    assert.equal(body["contact-phone"], guest.phone);
+    assert.equal(body["payment-type"], 2);
+    assert(!("nationality" in body || "contact-email" in body));
+    for (const key of ["younger-child-count", "elder-child-count", "baby-count"]) {
+      assert.equal(body[key], pax?.[key] ?? 0);
+    }
+    if (adults + ages.length === 1) {
+      assert.deepEqual(body["guest-list"], [{ "title-id": title === "mr" ? 0 : 1, name: guest.first, surname: guest.last, birthday: guest.birthday }]);
+    } else {
+      assert(!("guest-list" in body));
+      assert(!JSON.stringify(body).includes(guest.birthday));
+    }
+  }
+}
+
+async function testRejections() {
+  const details = { "guest-list": [{ "title-id": ["invalid"], birthday: [guest.birthday] }], "contact-phone": [guest.phone] };
+  const error = { success: false, errorCode: "1002-R", message: guest.first, errorDetails: JSON.stringify(details) };
+  assert.deepEqual(rejectionInfo(400, error), { http: 400, code: "1002-R", fields: ["guest-list", "title-id", "birthday", "contact-phone"] });
+  assert.deepEqual(rejectionInfo(400, { errorCode: guest.phone, errorDetails: guest.last }), { http: 400, code: null, fields: [] });
+  assert.deepEqual(rejectionInfo(400, { message: "guest-list's (adults and children) count doesn't match with the filled guest-list's data" }),
+    { http: 400, code: null, fields: ["guest-list", "adult-count"] });
+  const logs = [];
+  const provider = createProvider({ hotel: "30560", mode: "key", secret: "example" }, async url => {
+    if (url.endsWith("/login")) return Response.json({ success: true, jwt: "fake" });
+    assert(url.endsWith("/createReservation"));
+    return Response.json(error, { status: 400 });
+  }, info => logs.push(info));
+  const refused = await provider.reserve(stay, rate, guest, "TEST");
+  assert.equal(refused.status, "declined");
+  assert.equal(logs[0].code, "1002-R");
+  for (const value of Object.values(profile)) assert(!JSON.stringify([logs, refused]).includes(value));
 }
 
 async function testWebBooking() {
@@ -215,6 +274,8 @@ async function run() {
   const { bookingLabels } = require("../assets/stay/booking-labels.js");
   for (const language of codes) assert(Object.values(bookingLabels(language)).every(Boolean));
   await testRates();
+  await testGuestListCompleteness();
+  await testRejections();
   await testWebBooking();
   await testPayments();
   await testProfiles();

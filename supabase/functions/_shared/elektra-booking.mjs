@@ -64,9 +64,36 @@ function offerFor(row, stay, hotel) {
   };
 }
 
+// ElektraWeb can echo guest values in validation errors. Keep only known
+// field names and the provider's short error code, never its free text.
+function rejectionInfo(http, data) {
+  const code = String(data?.errorCode ?? "");
+  const details = data?.errorDetails;
+  const fields = [];
+  const allowed = new Set([
+    "guest-list", "adult-count", "elder-child-count", "younger-child-count", "baby-count",
+    "contact-first-name", "contact-last-name", "contact-phone", "contact-email",
+    "title-id", "name", "surname", "birthday", "phone", "nationality", "country",
+    "total-price", "payment-type", "rate-type-id", "rate-code-id", "board-type-id",
+    "room-type-id", "check-in", "check-out", "room-count", "voucher-no",
+  ]);
+  function collect(value, depth = 0) {
+    if (!value || typeof value !== "object" || depth > 5) return;
+    for (const [key, nested] of Object.entries(value)) {
+      if (allowed.has(key)) fields.push(key);
+      collect(nested, depth + 1);
+    }
+  }
+  try { collect(typeof details === "string" ? JSON.parse(details) : details); } catch {}
+  if (typeof data?.message === "string" && data.message.startsWith("guest-list's (adults and children) count doesn't match")) {
+    fields.push("guest-list", "adult-count");
+  }
+  return { http, code: /^\d{3,5}(-[A-Z]{1,3})?$/.test(code) ? code : null, fields: [...new Set(fields)] };
+}
+
 // Only send display fields to the browser. Never forward login responses,
 // upstream error messages, inventory, commissions or the hotel's credentials.
-function createProvider(config, request = fetch) {
+function createProvider(config, request = fetch, onReject = () => {}) {
   if (String(config.hotel) !== "30560" || !config.secret ||
       !["key", "user", "token"].includes(config.mode)) throw new Error("Check Pelit Park Booking API settings.");
   let pending, current;
@@ -135,6 +162,9 @@ function createProvider(config, request = fetch) {
   async function reserve(stay, rate, guest, voucher) {
     const titleId = guestTitleId(guest.title);
     if (titleId === null) return { status: "invalid" };
+    // ElektraWeb rejects a partial guest-list. The contact fields identify the
+    // lead guest when only the occupancy is known for the rest of the party.
+    const solo = stay.adults === 1 && stay.ages.length === 0;
     const session = await getSession();
     const response = await request(api + "/hotel/" + config.hotel + "/createReservation", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
@@ -143,7 +173,7 @@ function createProvider(config, request = fetch) {
         "hotel-id": Number(config.hotel), ...rate.ids, "currency-code": "TRY",
         "total-price": rate.offer.total, "room-count": 1, "adult-count": stay.adults,
         "check-in": stay.from, "check-out": stay.to,
-        "guest-list": [{ "title-id": titleId, name: guest.first.trim(), surname: guest.last.trim(), birthday: guest.birthday }],
+        "guest-list": solo ? [{ "title-id": titleId, name: guest.first.trim(), surname: guest.last.trim(), birthday: guest.birthday }] : undefined,
         "elder-child-count": rate.pax?.["elder-child-count"] ?? 0,
         "younger-child-count": rate.pax?.["younger-child-count"] ?? 0,
         "baby-count": rate.pax?.["baby-count"] ?? 0,
@@ -157,8 +187,11 @@ function createProvider(config, request = fetch) {
     if (response.ok && data.success === true && /^[1-9]\d{0,18}$/.test(String(data["reservation-id"]))) {
       return { status: "confirmed", reference: String(data["reservation-id"]) };
     }
-    return { status: data.success === false && response.status < 500 ? "declined" : "unknown" };
+    const info = rejectionInfo(response.status, data);
+    onReject(info);
+    if (data?.success !== false || response.status >= 500 || data?.["reservation-id"]) return { status: "unknown" };
+    return { status: "declined" };
   }
   return { rates, reserve };
 }
-export { createProvider, offerFor, validStay, hotelDay, guestTitleId };
+export { createProvider, offerFor, validStay, hotelDay, guestTitleId, rejectionInfo };
