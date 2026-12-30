@@ -1,4 +1,5 @@
-import { bookingLabels } from "./booking-labels.js?v=lead1";
+import { bookingLabels, marriageNote } from "./booking-labels.js?v=confirmation1";
+import { bookingDocument, documentMarkup } from "./booking-document.js?v=1";
 
 const wa = "https://wa.me/905521510012";
 const pictures = {
@@ -6,7 +7,7 @@ const pictures = {
   deluxe: "/assets/room-1.webp", standard: "/assets/room-3.webp", twin: "/assets/room-2.webp",
 };
 const sizes = { economy: 15, standard: 20, deluxe: 35, twin: 40, family: 60 };
-const notice = '<div class="bk-notice" lang="tr" dir="ltr" role="note"><strong>Önemli bilgi</strong> Aynı odada konaklayacak T.C. vatandaşı çiftlerin girişte evlilik cüzdanlarını ibraz etmeleri gerekmektedir.</div>';
+const notice = `<div class="bk-notice" lang="tr" dir="ltr" role="note"><strong>Önemli bilgi</strong> ${marriageNote}</div>`;
 
 export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker }) {
   // Only the Supabase browser key belongs here. All hotel credentials stay on the server.
@@ -96,7 +97,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       </div>
     </div>`;
 
-  let pending, selection, result, submitting = false, preferred, lastStay, completed = false;
+  let pending, selection, result, submitting = false, preferred, lastStay, completed = false, issued;
   const form = get("form");
   const flow = get(".bk-flow");
   const feedback = get(".bk-feedback");
@@ -245,11 +246,25 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     });
   }
   autofill();
-  page.addEventListener("click", (event) => {
+  page.addEventListener("click", async (event) => {
     const btn = event.target.closest("button");
     if (!btn || btn.disabled || submitting) return;
     const { bk, room, photo, profile } = btn.dataset;
-    if (profile) {
+    if (bk === "print" && issued) {
+      window.print();
+    } else if (bk === "save" && issued) {
+      const current = issued;
+      btn.disabled = true;
+      get(".bk-save-error").hidden = true;
+      try {
+        const { downloadConfirmation } = await import("./booking-pdf.js?v=1");
+        if (issued === current) await downloadConfirmation(current, get(".bk-top img"), () => issued === current);
+      } catch {
+        if (issued === current) get(".bk-save-error").hidden = false;
+      } finally {
+        btn.disabled = false;
+      }
+    } else if (profile) {
       popup = window.open("/api/profile/" + profile + "/start", "_blank", "popup,width=520,height=660");
       if (!popup) form.elements.first.focus();
     } else if (photo) {
@@ -278,12 +293,33 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       get(".bk-chosen .bk-select")?.focus();
     }
   });
-  function finish(data) {
+  function finish(data, guest) {
     completed = true;
     page.scrollTop = 0;
     get(".bk-edits").hidden = true;
     get("#bk-title").textContent = t("book");
-    const ok = data.status === "confirmed" && /^[1-9]\d{0,18}$/.test(data.reference);
+    const ok = result.live && data.status === "confirmed" && /^[1-9]\d{0,18}$/.test(data.reference);
+    form.reset();
+    stay.childBirthdays = [];
+    if (ok) {
+      // A confirmed reservation always retains its number even if an older
+      // server response lacks the extended document or formatting fails.
+      try {
+        issued = bookingDocument(data, guest, { b, t, lang, locale, nights, marriageNote });
+        if (issued) {
+          const html = documentMarkup(issued, b, t("close"), icon("check"));
+          get("#bk-title").textContent = b.document;
+          page.classList.add("bk-issued");
+          message(html);
+          feedback.classList.remove("bk-block");
+          get("#bk-doc-title").focus({ preventScroll: true });
+          return;
+        }
+      } catch {
+        page.classList.remove("bk-issued");
+        issued = null;
+      }
+    }
     const test = data.status === "preview";
     const state = ok ? b.confirmed : test ? b.tested : data.status === "declined" ? b.declined : b.unknown;
     message(`${ok || test ? icon("check") : ""}<h3>${state}</h3>
@@ -292,7 +328,6 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       <p>${selection.breakfast ? b.meal : b.none} · ${policy(selection)}</p>
       <p>${b.total} ${money(selection.total)} · ${b.arrivalPay}</p>
       ${test || ok ? `<button class="bk-cta" data-do="close">${t("close")}</button>` : whatsapp}`);
-    form.reset();
     feedback.querySelector("button,a")?.focus({ preventScroll: true });
   }
 
@@ -347,7 +382,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       showRates(data.replacement, true);
     } else if (["unavailable", "expired"].includes(data.status)) {
       refresh(true);
-    } else finish(data);
+    } else finish(data, guest);
   });
 
   page.addEventListener("cancel", (event) => {
@@ -360,6 +395,9 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   page.addEventListener("close", () => {
     pending?.abort();
     form.reset();
+    issued = null;
+    feedback.replaceChildren();
+    page.classList.remove("bk-issued");
     stay.childBirthdays = [];
     if (location.hash === "#booking") {
       if (history.state?.booking) history.back();

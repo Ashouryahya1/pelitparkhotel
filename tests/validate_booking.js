@@ -7,7 +7,9 @@ const { validGuest, bookingService } = require("../supabase/functions/_shared/bo
 const { splitPayment, hostedGateway, paths } = require("../tools/lib/payment-gateway");
 const { normalizeProfile, profileRoutes } = require("../tools/lib/booking-profiles");
 const { createServer } = require("../tools/booking-server");
-const { codes } = require("../assets/stay/labels");
+const { codes, forLanguage } = require("../assets/stay/labels");
+const { bookingLabels, marriageNote } = require("../assets/stay/booking-labels.js");
+const { bookingDocument, documentMarkup } = require("../assets/stay/booking-document.js");
 const date = (d) => new Date(hotelDay() + 86400000 * d).toISOString().slice(0, 10);
 const stay = { from: date(12), to: date(14), adults: 2, ages: [3], lang: "tr" };
 const profile = { first: "Test", last: "Guest", birthday: "1993-05-01", phone: "+1 202 555 0100" };
@@ -79,7 +81,9 @@ async function testRates() {
   assert.equal(test.offers.length, 1);
   assert.equal(test.offers[0].room, "deluxe");
   assert(!/temp-token|example|price-agency-id/.test(JSON.stringify(test)));
-  assert.equal((await preview.confirm({ ticket: test.ticket, index: 0, live: false })).status, "preview");
+  const previewResult = await preview.confirm({ ticket: test.ticket, index: 0, live: false });
+  assert.equal(previewResult.status, "preview");
+  assert(!previewResult.confirmation);
   assert.equal(writes, 0);
   const live = bookingService(provider, true);
   const { ticket } = await live.search(stay);
@@ -98,6 +102,14 @@ async function testRates() {
   const [a, b] = await Promise.all([live.confirm(input), live.confirm(input)]);
   assert.equal(a.reference, "740");
   assert.deepEqual(a, b);
+  assert.equal(a.confirmation.children, 1);
+  assert.equal(a.confirmation.from, stay.from);
+  assert.equal(a.confirmation.to, stay.to);
+  assert.equal(a.confirmation.room, "deluxe");
+  assert.equal(a.confirmation.breakfast, false);
+  assert.equal(a.confirmation.refundable, false);
+  assert(Number.isFinite(Date.parse(a.confirmation.issuedAt)));
+  for (const value of [...Object.values(profile), ...party.childBirthdays]) assert(!JSON.stringify(a).includes(value));
   assert.equal(a.payment.now, 0);
   assert.equal(logins, 1);
   assert.equal(writes, 1);
@@ -108,6 +120,7 @@ async function testRates() {
   }, true);
   const priceCheck = await changed.confirm({ ...input, ticket: (await changed.search(stay)).ticket });
   assert.equal(priceCheck.status, "changed");
+  assert(!priceCheck.confirmation);
   assert.equal(priceCheck.replacement.offers[0].total, 999);
   assert.equal(writes, 1);
   const offline = bookingService({ rates: async () => [rate], reserve: async () => { writes++; throw Error(); } }, true);
@@ -193,6 +206,7 @@ async function testLeadOnlyBooking() {
   assert.equal((await service.confirm({ ...input, guest: { ...input.guest, last: "2" } })).status, "invalid");
   const results = await Promise.all([service.confirm(input), service.confirm(input)]);
   assert(results.every(r => r.reference === "4321" && r.payment.now === 0));
+  assert.deepEqual(results[0], results[1]);
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0]["guest-list"], [
     { "title-id": 1, name: guest.first, surname: guest.last, birthday: guest.birthday },
@@ -202,6 +216,61 @@ async function testLeadOnlyBooking() {
   assert.equal(sent[0]["contact-phone"], input.guest.phone);
   assert.equal(sent[0]["payment-type"], 2);
   assert.equal(sent[0]["res-notes"], "Pay at hotel. Additional guest details are provisional. Update at check-in.");
+}
+
+async function testConfirmationDocument() {
+  assert.equal(typeof require("../assets/stay/booking.js").bookingPage, "function");
+  assert.equal(typeof require("../assets/stay/booking-pdf.js").downloadConfirmation, "function");
+  const { identity, arrival } = require("../data/hotel-facts.json");
+  const service = bookingService({
+    rates: async () => [{ ...rate, offer: { ...rate.offer, breakfast: true, refundable: true, days: 5, penalty: 100 } }],
+    reserve: async () => ({ status: "confirmed", reference: "12345678" }),
+  }, true);
+  const quote = await service.search(stay);
+  const response = await service.confirm({
+    ticket: quote.ticket, index: 0, live: true, guest: party,
+    total: 0.02, confirmation: { adults: 4, room: "family", refundable: false, days: 0 },
+  });
+  assert.equal(response.confirmation.adults, 2);
+  assert.equal(response.confirmation.days, 5);
+  assert.equal(response.payment.total, 12530);
+  for (const lang of codes) {
+    const b = bookingLabels(lang), labels = forLanguage(lang);
+    const options = { b, t: k => labels[k], nights: n => n + " " + labels.night, locale: lang, lang, marriageNote };
+    const doc = bookingDocument(response, party, options);
+    assert.equal(doc.hotel.phone, identity.telephone);
+    assert.equal(doc.hotel.email, identity.email);
+    assert.equal(doc.hotel.map, identity.mapUrl);
+    assert(doc.hotel.address.includes(identity.address.streetAddress));
+    assert.deepEqual(doc.dates.map(d => d.time), [arrival.checkIn, arrival.checkOut]);
+    assert.equal(doc.guest, guest.first + " " + guest.last);
+    assert(doc.rows[0][1].includes(labels.deluxe));
+    assert.equal(doc.rows[1][1], b.meal);
+    assert(doc.terms.includes(b.completeAtDesk));
+    assert(doc.terms.includes(b.cancelTerms.replaceAll("{d}", 5).replace("{p}", 100)));
+    assert.equal(doc.terms.includes(marriageNote), lang === "tr");
+    assert.equal(doc.rtl, ["ar", "fa"].includes(lang));
+    assert(doc.total.endsWith(" TRY"));
+    if (lang === "en") assert.equal(doc.total, "125.30 TRY");
+    const html = documentMarkup(doc, b, labels.close, "");
+    assert(!/undefined|\{[dp]\}|Misafir 2/.test(html));
+    assert(html.includes(response.reference) && html.includes(b.printDocument) && html.includes(b.saveDocument));
+    for (const value of [party.birthday, party.phone, ...party.childBirthdays]) assert(!html.includes(value));
+    const badName = documentMarkup({ ...doc, guest: '<img src=x onerror="x"> & Guest' }, b, labels.close, "");
+    assert(!badName.includes("<img") && badName.includes("&lt;img") && badName.includes("&amp; Guest"));
+    const strict = bookingDocument({ ...response, confirmation: { ...response.confirmation,
+      refundable: false, breakfast: false, adults: 1, children: 0, days: 0 } }, guest, options);
+    assert.equal(strict.rows[1][1], b.none);
+    assert(strict.terms.some(term => term.includes(b.noRefund)));
+    assert(!strict.terms.includes(b.completeAtDesk));
+    for (const status of ["unknown", "declined", "invalid", "preview", "expired", "changed", "unavailable"]) {
+      assert.equal(bookingDocument({ ...response, status }, guest, options), null);
+    }
+    for (const invalid of [{ reference: "0" }, { reference: "<script>" }, { confirmation: undefined },
+      { payment: { ...response.payment, now: 200 } }, { confirmation: { ...response.confirmation, days: null } }]) {
+      assert.equal(bookingDocument({ ...response, ...invalid }, guest, options), null);
+    }
+  }
 }
 
 async function testRejections() {
@@ -330,11 +399,11 @@ async function testProfiles() {
 }
 
 async function run() {
-  const { bookingLabels } = require("../assets/stay/booking-labels.js");
   for (const language of codes) assert(Object.values(bookingLabels(language)).every(Boolean));
   await testRates();
   await testGuestListCompleteness();
   await testLeadOnlyBooking();
+  await testConfirmationDocument();
   await testRejections();
   await testWebBooking();
   await testPayments();

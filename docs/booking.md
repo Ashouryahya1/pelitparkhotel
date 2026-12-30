@@ -29,6 +29,13 @@ Run `node tests/validate_booking.js` for isolated tests, or `npm test` for the s
 - Only the Turkish page displays the marriage booklet notice. It is a property instruction, with no extra checkbox.
 - In an outage the external fallback receives dates, adult count and child ages. Room and guest details are not sent in the link.
 
+## Guest confirmation
+
+- The Edge Function attaches the issue time, stay, guest counts, room, meal plan and cancellation terms to the successful ElektraWeb result. The price is the rechecked offer in TRY, with all amounts in integer kuruş in the payment object. Replaying a ticket returns its original terms and time.
+- The browser adds the lead name from the submitted form while the confirmation is open. It omits birthdays, guest phone numbers, provisional guests and provider credentials. Closing the dialog clears the document. No guest document is hosted at a public URL or emailed.
+- Only a confirmed booking with a valid reference receives a document. Guests can download a single A4 PDF generated locally, or print the text version. This is a booking confirmation with payment due at check-in. It does not certify a payment or a signature. The Turkish document includes the property's marriage booklet notice.
+- Check the address, phone and arrival times against `data/hotel-facts.json` when property information changes. The tests check these fields and the terms for all eight languages. The browser loads the PDF renderer only when requested.
+
 ## Provider verification
 
 On 30 December 2026 the hotel authorized one temporary, refundable Economy reservation for one adult, room only. ElektraWeb rejected the first request with HTTP 400 and error `1002-R` for a missing `guest-list[0].title-id`. No reservation was created by that request. With an adult title specified, the same stay succeeded without a nationality, country, gender field or email. The request used `payment-type=2` (unpaid) and the pay-at-hotel note. No card data was used.

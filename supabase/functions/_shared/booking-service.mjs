@@ -55,6 +55,17 @@ function bookingService(provider, live = false, store = memoryStore()) {
     if (!live) return { status: "preview", payment };
     try {
       const response = await provider.reserve(stay, fresh, guest, "PP-" + ticket.replaceAll("-", "").slice(0, 16));
+      if (response.status === "confirmed" && /^[1-9]\d{0,18}$/.test(response.reference)) {
+        // Keep the terms of the revalidated offer with the original outcome.
+        // Retrying a ticket must not reissue the document at a new price or time.
+        // Names, phone numbers and birthdays are never cached with that outcome.
+        const { room, breakfast, refundable, days, penalty } = fresh.offer;
+        const confirmation = {
+          issuedAt: new Date().toISOString(), from: stay.from, to: stay.to,
+          adults: stay.adults, children: stay.ages.length, room, breakfast, refundable, days, penalty,
+        };
+        return { status: "confirmed", reference: String(response.reference), payment, confirmation };
+      }
       return { ...response, payment };
     } catch {
       return { status: "unknown" };
