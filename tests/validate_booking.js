@@ -276,7 +276,7 @@ async function testConfirmationDocument() {
     assert.equal(strict.rows[1][1], b.none);
     assert(strict.terms.some(term => term.includes(b.noRefund)));
     assert(!strict.terms.includes(b.completeAtDesk));
-    for (const status of ["pending", "unknown", "declined", "invalid", "preview", "expired", "changed", "unavailable"]) {
+    for (const status of ["not_booked", "pending", "unknown", "declined", "invalid", "preview", "expired", "changed", "unavailable"]) {
       assert.equal(bookingDocument({ ...response, status }, guest, options), null);
     }
     for (const invalid of [{ reference: "0" }, { reference: "<script>" }, { confirmation: undefined },
@@ -299,7 +299,7 @@ async function testReadback() {
       return Response.json({ success: true, "reservation-id": 743 });
     }
     reads.push([new URL(url).pathname, Object.fromEntries(new URL(url).searchParams), opts.method || "GET"]);
-    if (reads.length === 2) throw new Error("List timeout");
+    if (reads.length === 2 || reads.length === 4) throw new Error("List timeout");
     return Response.json({ "reservation-list": found ? [savedRow(posted, 743)] : [] });
   });
   const service = bookingService(provider, true);
@@ -307,10 +307,10 @@ async function testReadback() {
   const input = { ticket, index: 0, guest: party, live: true };
   assert.equal((await service.status(input)).status, "unknown");
   assert.equal(writes, 0);
-  const pending = { status: "pending", reference: "743" };
+  const uncertain = { status: "unknown", reference: "743" };
   const [a, b] = await Promise.all([service.confirm(input), service.confirm(input)]);
-  assert.deepEqual(a, pending);
-  assert.deepEqual(b, pending);
+  assert.deepEqual(a, uncertain);
+  assert.deepEqual(b, uncertain);
   assert.equal(reads.length, 2);
   assert.equal(writes, 1);
   const baseline = savedRow(posted, 743);
@@ -324,7 +324,7 @@ async function testReadback() {
     { "guest-list": [] }, { "adult-count": 1 }, { "reservation-total-price": null },
   ]) assert(!matches(patch), JSON.stringify(patch));
   const check = { ticket, reference: "999", index: 99, payment: { now: 0 } };
-  assert.deepEqual(await service.status(check), pending);
+  assert.deepEqual(await service.status(check), uncertain);
   found = true;
   const verified = await service.status(check);
   assert.equal(verified.status, "confirmed");
@@ -334,7 +334,7 @@ async function testReadback() {
   assert.deepEqual(await service.status(check), verified);
   assert.deepEqual(await service.confirm(input), verified);
   assert.equal(writes, 1);
-  assert.equal(reads.length, 4);
+  assert.equal(reads.length, 5);
   for (const read of reads) assert.deepEqual(read, ["/hotel/30560/reservation-list", {
     "from-check-in": stay.from, "to-check-in": stay.to, "reservation-status": "Reservation", "reservation-id": "743",
   }, "GET"]);
@@ -342,8 +342,48 @@ async function testReadback() {
     load: () => ({ stay, rates: [rate] }),
     once: () => ({ status: "confirmed", reference: "743", confirmation: { room: "deluxe" } }),
   });
-  assert.deepEqual(await legacy.confirm(input), pending);
+  assert.deepEqual(await legacy.confirm(input), uncertain);
   assert.equal(writes, 1);
+}
+
+async function testNotBooked() {
+  for (const scenario of ["explicit", "listed", "empty", "timeoutThenEmpty"]) {
+    let writes = 0, reads = 0, posted;
+    const provider = createProvider({ hotel: "30560", mode: "key", secret: "test" }, async (url, opts) => {
+      if (url.endsWith("/login")) return Response.json({ success: true, jwt: "test" });
+      if (url.includes("/price/")) return Response.json([row]);
+      if (url.endsWith("/createReservation")) {
+        writes++;
+        posted = JSON.parse(opts.body);
+        return Response.json({ success: true, "reservation-id": 781,
+          ...(scenario === "explicit" ? { "reservation-status": "Teklif" } : {}) });
+      }
+      assert(url.includes("/reservation-list?"));
+      reads++;
+      if (scenario === "timeoutThenEmpty" && reads <= 2) throw new Error("timeout");
+      if (scenario === "listed") return Response.json([{ ...savedRow(posted, 781), status: "Offer" }]);
+      return Response.json([]);
+    });
+    const service = bookingService(provider, true);
+    const { ticket } = await service.search(stay);
+    const input = { ticket, index: 0, guest: party, live: true };
+    const failure = { status: "not_booked", reference: "781" };
+    const outcome = await service.confirm(input);
+    if (scenario === "timeoutThenEmpty") {
+      assert.deepEqual(outcome, { status: "unknown", reference: "781" });
+    } else assert.deepEqual(outcome, failure);
+    assert.deepEqual(await service.status({ ticket }), failure);
+    assert.deepEqual(await service.confirm(input), failure);
+    assert.deepEqual(await service.status({ ticket }), failure);
+    assert.equal(writes, 1);
+    assert.equal(reads, { explicit: 0, listed: 1, empty: 2, timeoutThenEmpty: 4 }[scenario]);
+  }
+  for (const lang of codes) {
+    const b = bookingLabels(lang);
+    assert.notEqual(b.notBooked, b.confirmed);
+    assert.notEqual(b.requestNo, b.number);
+    assert(b.completeRequest.includes("{id}") && b.inquiry.includes("{id}"));
+  }
 }
 
 async function testRejections() {
@@ -480,6 +520,7 @@ async function run() {
   await testGuestListCompleteness();
   await testLeadOnlyBooking();
   await testReadback();
+  await testNotBooked();
   await testConfirmationDocument();
   await testRejections();
   await testWebBooking();

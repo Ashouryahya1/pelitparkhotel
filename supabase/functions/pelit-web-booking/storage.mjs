@@ -1,7 +1,7 @@
 // Shared across workers. A ticket can be claimed only once, even when the
 // upstream POST times out or a worker dies before writing the final outcome.
 function trace(outcome) {
-  if (["confirmed", "pending"].includes(outcome.status) && /^[1-9]\d{0,14}$/.test(outcome.reference)) {
+  if (["confirmed", "not_booked", "unknown"].includes(outcome.status) && /^[1-9]\d{0,14}$/.test(outcome.reference)) {
     console.info("pelit-web-booking", outcome.status, outcome.reference);
   }
 }
@@ -42,7 +42,7 @@ export function bookingStore(sql) {
         trace(verified);
         return verified;
       }
-      // Another worker may have verified this ticket first.
+      // Another worker may have resolved this ticket first.
       return (await this.load(ticket))?.result ?? { status: "expired" };
     },
     async limit(bucket, maximum) {

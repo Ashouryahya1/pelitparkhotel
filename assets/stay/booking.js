@@ -1,4 +1,4 @@
-import { bookingLabels, marriageNote } from "./booking-labels.js?v=verified1";
+import { bookingLabels, marriageNote } from "./booking-labels.js?v=verified2";
 import { bookingDocument, documentMarkup } from "./booking-document.js?v=verified1";
 
 const wa = "https://wa.me/905521510012";
@@ -293,8 +293,8 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       get(".bk-chosen .bk-select")?.focus();
     }
   });
-  // Only the expiring ticket is sent. Never resend the guest form or create
-  // a new reservation when reception accepts a request a little later.
+  // Recover a failed read using only the expiring ticket. Never poll or
+  // resubmit an offer that the server has classified as not booked.
   function watchRequest(ticket, reference, lead) {
     const end = Date.now() + 15 * 60000;
     const current = () => page.open && result?.ticket === ticket && !issued && Date.now() < end;
@@ -305,7 +305,8 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
         try {
           const data = await post("status", { ticket }, AbortSignal.timeout(10000));
           if (!current() || data.status === "expired") return;
-          if (data.reference === reference && data.status === "confirmed" && data.confirmation?.verified === true) {
+          if (data.reference === reference && (data.status === "not_booked" ||
+              (data.status === "confirmed" && data.confirmation?.verified === true))) {
             finish(data, lead);
             return;
           }
@@ -325,15 +326,16 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     const ok = numbered && data.status === "confirmed" && data.confirmation?.verified === true;
     form.reset();
     stay.childBirthdays = [];
-    if (numbered && !ok && ["pending", "confirmed"].includes(data.status)) {
-      const text = encodeURIComponent(b.inquiry.replace("{id}", data.reference));
-      message(`<h3 tabindex="-1">${b.pending}</h3>
+    if (numbered && !ok) {
+      const failed = data.status === "not_booked";
+      const text = encodeURIComponent((failed ? b.completeRequest : b.inquiry).replace("{id}", data.reference));
+      message(`<h3 tabindex="-1">${failed ? b.notBooked : b.unverified}</h3>
         <strong>${b.requestNo} <bdi dir="ltr">${data.reference}</bdi></strong>
         <p>${label(selection.room)} · ${guestCount()} · ${dates()}</p>
-        <p>${b.pendingHelp}</p>
+        <p>${failed ? b.notBookedHelp : b.checkFirst}</p>
         <a class="bk-cta" href="${wa}?text=${text}" target="_blank" rel="noopener noreferrer">${icon("chat")}${b.reception} · WhatsApp</a>`);
       feedback.querySelector("h3").focus({ preventScroll: true });
-      watchRequest(result.ticket, data.reference, { first: guest.first, last: guest.last });
+      if (!failed) watchRequest(result.ticket, data.reference, { first: guest.first, last: guest.last });
       return;
     }
     if (ok) {

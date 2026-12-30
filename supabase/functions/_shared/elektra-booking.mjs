@@ -140,6 +140,10 @@ function rejectionInfo(http, data) {
   return { http, code: /^\d{3,5}(-[A-Z]{1,3})?$/.test(code) ? code : null, fields: [...new Set(fields)] };
 }
 
+function isOffer(record) {
+  return /^(?:Teklif|Offer)$/i.test(String(record?.["reservation-status"] ?? record?.status ?? "").trim());
+}
+
 // createReservation also issues IDs for offers (Teklif). Only a matching
 // row in the active Reservation list is evidence of a booked room.
 function matchesReservation(row, reference, voucher, stay, rate, hotel) {
@@ -147,7 +151,7 @@ function matchesReservation(row, reference, voucher, stay, rate, hotel) {
   const date = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(v) ? v.slice(0, 10) : null;
   const amount = row?.["reservation-total-price"];
   const guests = row?.["guest-list"];
-  return row?.["hotel-id"] === Number(hotel) && String(row["reservation-id"]) === reference &&
+  return !isOffer(row) && row?.["hotel-id"] === Number(hotel) && String(row["reservation-id"]) === reference &&
     row["voucher-no"] === voucher && (!("reservation-status" in row) || row["reservation-status"] === "Reservation") &&
     date(row["check-in-date"]) === stay.from && date(row["check-out-date"]) === stay.to &&
     row["reservation-room-count"] === 1 && row["room-type"] === roomCodes[room] &&
@@ -233,16 +237,25 @@ function createProvider(config, request = fetch, onReject = () => {}) {
       "reservation-status": "Reservation", "reservation-id": reference,
     });
     // Allow for replication lag. Retry only the scoped read, never creation.
+    let empty = 0;
     for (let attempt = 0; attempt < attempts; attempt++) {
       if (attempt) await new Promise(resolve => setTimeout(resolve, 450));
       try {
         const data = await get("reservation-list?" + query, attempt > 0, 3000);
+        if (data?.success === false || data?.error) continue;
         const rows = Array.isArray(data) ? data : data?.["reservation-list"];
-        if (Array.isArray(rows) && rows.length === 1 &&
-            matchesReservation(rows[0], reference, voucher, stay, rate, config.hotel)) return true;
+        if (!Array.isArray(rows)) continue;
+        if (rows.length === 0) empty++;
+        if (rows.length !== 1) continue;
+        const row = rows[0];
+        if (matchesReservation(row, reference, voucher, stay, rate, config.hotel)) return "confirmed";
+        if (isOffer(row) && row["hotel-id"] === Number(config.hotel) &&
+            String(row["reservation-id"]) === reference && row["voucher-no"] === voucher) return "not_booked";
       } catch { /* Keep the original reference for reception, including on timeout. */ }
     }
-    return false;
+    // An empty active list does not identify the exact PMS state. Require
+    // two clean reads. Timeouts and mismatches need a separate status check.
+    return empty >= 2 ? "not_booked" : "unknown";
   }
   // Do not retry this POST, even on timeout. A reservation may already exist.
   async function reserve(stay, rate, guest, voucher) {
@@ -270,8 +283,9 @@ function createProvider(config, request = fetch, onReject = () => {}) {
     const data = await response.json();
     const reference = String(data?.["reservation-id"]);
     if (/^[1-9]\d{0,14}$/.test(reference)) {
-      const active = response.ok && data.success === true && await verify(reference, voucher, stay, rate);
-      return { status: active ? "confirmed" : "pending", reference };
+      if (isOffer(data)) return { status: "not_booked", reference };
+      const status = response.ok && data.success === true ? await verify(reference, voucher, stay, rate) : "unknown";
+      return { status, reference };
     }
     const info = rejectionInfo(response.status, data);
     onReject(info);
