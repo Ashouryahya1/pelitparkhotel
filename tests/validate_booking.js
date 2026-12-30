@@ -12,6 +12,9 @@ const date = (d) => new Date(hotelDay() + 86400000 * d).toISOString().slice(0, 1
 const stay = { from: date(12), to: date(14), adults: 2, ages: [3], lang: "tr" };
 const profile = { first: "Test", last: "Guest", birthday: "1993-05-01", phone: "+1 202 555 0100" };
 const guest = { ...profile, title: "mr" };
+const companion = { title: "ms", first: "Second", last: "Adult" };
+const child = age => ({ first: "Young", last: "Visitor", birthday: date(12 - Math.ceil((age + 0.5) * 365.25)) });
+const party = { ...guest, companions: [companion, child(3)] };
 const row = {
   "hotel-id": 30560, "room-type-id": 450806, "board-type": "RO", "board-type-id": 14,
   "rate-type-id": 2, "rate-code-id": 99, "price-agency-id": 123, "days-count": 2, "room-to-sell": 1,
@@ -61,7 +64,9 @@ async function testRates() {
     assert.equal(payload["contact-first-name"], guest.first);
     assert.equal(payload["contact-last-name"], guest.last);
     assert.equal(payload["adult-count"], 2);
-    assert(!("guest-list" in payload));
+    assert.equal(payload["guest-list"].length, 3);
+    assert.deepEqual(payload["guest-list"][1], { "title-id": 1, name: companion.first, surname: companion.last });
+    assert.equal(payload["guest-list"][2].birthday, child(3).birthday);
     sentGroups.push(payload["adult-count"]);
     assert.equal(payload["younger-child-count"], 1);
     assert(!("nationality" in payload || "contact-email" in payload));
@@ -77,10 +82,13 @@ async function testRates() {
   assert.equal(writes, 0);
   const live = bookingService(provider, true);
   const { ticket } = await live.search(stay);
-  const input = { ticket, index: 0, total: 0.01, live: true, guest };
+  const input = { ticket, index: 0, total: 0.01, live: true, guest: party };
   assert.equal((await live.confirm({ ...input, index: -1 })).status, "invalid");
   assert.equal((await live.confirm({ ...input, guest: {} })).status, "invalid");
   assert.equal((await live.confirm({ ...input, guest: profile })).status, "invalid");
+  for (const companions of [[], [companion], [companion, child(5)], [{ ...companion, title: "" }, child(3)], [null, child(3)]]) {
+    assert.equal((await live.confirm({ ...input, guest: { ...guest, companions } })).status, "invalid");
+  }
   assert.equal(writes, 0);
   const [a, b] = await Promise.all([live.confirm(input), live.confirm(input)]);
   assert.equal(a.reference, "740");
@@ -102,7 +110,7 @@ async function testRates() {
   for (let n = 0; n < 2; n++) assert.equal((await offline.confirm({ ...input, ticket: saved.ticket })).status, "unknown");
   assert.equal(writes, 2);
   const second = await live.search(stay);
-  const ms = await live.confirm({ ...input, ticket: second.ticket, guest: { ...profile, title: "ms" } });
+  const ms = await live.confirm({ ...input, ticket: second.ticket, guest: { ...party, title: "ms" } });
   assert.equal(ms.status, "confirmed");
   assert.deepEqual(sentGroups, [2, 2]);
 }
@@ -115,7 +123,7 @@ async function testGuestListCompleteness() {
     const body = JSON.parse(opts.body);
     payloads.push(body);
     const totalGuests = body["adult-count"] + body["elder-child-count"] + body["younger-child-count"] + body["baby-count"];
-    if (body["guest-list"] && body["guest-list"].length !== totalGuests) {
+    if (!Array.isArray(body["guest-list"]) || body["guest-list"].length !== totalGuests) {
       return Response.json({ success: false, message: "guest-list's (adults and children) count doesn't match" }, { status: 400 });
     }
     return Response.json({ success: true, "reservation-id": 555 });
@@ -124,8 +132,10 @@ async function testGuestListCompleteness() {
     [1, [], "mr"], [1, [], "ms"], [2, [], "mr"], [3, [], "ms"], [4, [], "mr"],
     [1, [6], "ms", { "younger-child-count": 1 }],
     [2, [1, 10], "mr", { "baby-count": 1, "elder-child-count": 1 }],
+    [1, [10, 1], "mr", { "baby-count": 1, "elder-child-count": 1 }],
   ]) {
-    const result = await provider.reserve({ ...stay, adults, ages }, { ...rate, pax }, { ...guest, title }, "TEST");
+    const companions = [...Array.from({ length: adults - 1 }, () => companion), ...ages.map(child)];
+    const result = await provider.reserve({ ...stay, adults, ages }, { ...rate, pax }, { ...guest, title, companions }, "TEST");
     assert.equal(result.status, "confirmed");
     const body = payloads.at(-1);
     assert.equal(body["adult-count"], adults);
@@ -137,11 +147,13 @@ async function testGuestListCompleteness() {
     for (const key of ["younger-child-count", "elder-child-count", "baby-count"]) {
       assert.equal(body[key], pax?.[key] ?? 0);
     }
-    if (adults + ages.length === 1) {
-      assert.deepEqual(body["guest-list"], [{ "title-id": title === "mr" ? 0 : 1, name: guest.first, surname: guest.last, birthday: guest.birthday }]);
-    } else {
-      assert(!("guest-list" in body));
-      assert(!JSON.stringify(body).includes(guest.birthday));
+    const guests = body["guest-list"];
+    assert.equal(guests.length, adults + ages.length);
+    assert.deepEqual(guests[0], { "title-id": title === "mr" ? 0 : 1, name: guest.first, surname: guest.last, birthday: guest.birthday });
+    for (const other of guests.slice(1, adults)) assert.deepEqual(other, { "title-id": 1, name: companion.first, surname: companion.last });
+    for (const [i, age] of ages.entries()) {
+      assert.equal(guests[adults + i]["title-id"], age === 1 ? 3 : 2);
+      assert.equal(guests[adults + i].birthday, child(age).birthday);
     }
   }
 }
@@ -159,7 +171,7 @@ async function testRejections() {
     assert(url.endsWith("/createReservation"));
     return Response.json(error, { status: 400 });
   }, info => logs.push(info));
-  const refused = await provider.reserve(stay, rate, guest, "TEST");
+  const refused = await provider.reserve(stay, rate, party, "TEST");
   assert.equal(refused.status, "declined");
   assert.equal(logs[0].code, "1002-R");
   for (const value of Object.values(profile)) assert(!JSON.stringify([logs, refused]).includes(value));
@@ -197,7 +209,8 @@ async function testWebBooking() {
   const data = await (await send("rates", stay)).json();
   assert.equal(data.live, true);
   assert.deepEqual(data.offers, [rate.offer]);
-  const input = { live: true, index: 0, guest, ticket: data.ticket };
+  const input = { live: true, index: 0, guest: party, ticket: data.ticket };
+  assert.equal((await (await send("confirm", { ...input, guest })).json()).status, "invalid");
   assert.equal((await (await send("confirm", { ...input, live: false })).json()).status, "invalid");
   assert.equal((await (await send("confirm", { ...input, ticket: crypto.randomUUID() })).json()).status, "expired");
   assert.equal(reservations, 0);

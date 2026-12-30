@@ -23,6 +23,42 @@ function hotelDay() {
   return Date.parse([get("year"), get("month"), get("day")].join("-"));
 }
 
+const validName = (v) => typeof v === "string" && v.length <= 60 && /\p{L}/u.test(v) && !/[<>\p{C}]/u.test(v);
+const validBirth = (v) => typeof v === "string" && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(v) &&
+  Date.parse(v) <= hotelDay() && new Date(v).toISOString().slice(0, 10) === v;
+
+// The hotel requires an array matching the entire party. The first person
+// is the contact. Each additional adult needs their own name and title.
+function guestListFor(stay, rate, guest) {
+  const more = guest?.companions ?? [];
+  if (!Array.isArray(more) || more.length !== stay.adults + stay.ages.length - 1) return null;
+  const list = [];
+  const children = [];
+  for (const [i, person] of [guest, ...more].entries()) {
+    if (!validName(person?.first) || !validName(person?.last)) return null;
+    const child = i >= stay.adults;
+    const title = child ? 2 : guestTitleId(person.title);
+    if (title === null) return null;
+    const entry = { "title-id": title, name: person.first.trim(), surname: person.last.trim() };
+    if (i === 0 || child) {
+      if (!validBirth(person.birthday)) return null;
+      entry.birthday = person.birthday;
+    }
+    if (child) {
+      const age = Number(stay.from.slice(0, 4)) - Number(entry.birthday.slice(0, 4)) -
+        Number(entry.birthday.slice(5) > stay.from.slice(5));
+      if (age !== stay.ages[i - stay.adults]) return null;
+      children.push(entry);
+    }
+    list.push(entry);
+  }
+  const babies = rate.pax?.["baby-count"] ?? 0;
+  if (!Number.isInteger(babies) || babies < 0 || babies > children.length) return null;
+  children.sort((a, b) => b.birthday.localeCompare(a.birthday));
+  for (const infant of children.slice(0, babies)) infant["title-id"] = 3;
+  return list;
+}
+
 function validStay(s, today = hotelDay()) {
   const validDate = (date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
@@ -160,11 +196,8 @@ function createProvider(config, request = fetch, onReject = () => {}) {
   }
   // Do not retry this POST, even on timeout. A reservation may already exist.
   async function reserve(stay, rate, guest, voucher) {
-    const titleId = guestTitleId(guest.title);
-    if (titleId === null) return { status: "invalid" };
-    // ElektraWeb rejects a partial guest-list. The contact fields identify the
-    // lead guest when only the occupancy is known for the rest of the party.
-    const solo = stay.adults === 1 && stay.ages.length === 0;
+    const guests = guestListFor(stay, rate, guest);
+    if (!guests) return { status: "invalid" };
     const session = await getSession();
     const response = await request(api + "/hotel/" + config.hotel + "/createReservation", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
@@ -173,7 +206,7 @@ function createProvider(config, request = fetch, onReject = () => {}) {
         "hotel-id": Number(config.hotel), ...rate.ids, "currency-code": "TRY",
         "total-price": rate.offer.total, "room-count": 1, "adult-count": stay.adults,
         "check-in": stay.from, "check-out": stay.to,
-        "guest-list": solo ? [{ "title-id": titleId, name: guest.first.trim(), surname: guest.last.trim(), birthday: guest.birthday }] : undefined,
+        "guest-list": guests,
         "elder-child-count": rate.pax?.["elder-child-count"] ?? 0,
         "younger-child-count": rate.pax?.["younger-child-count"] ?? 0,
         "baby-count": rate.pax?.["baby-count"] ?? 0,
@@ -194,4 +227,4 @@ function createProvider(config, request = fetch, onReject = () => {}) {
   }
   return { rates, reserve };
 }
-export { createProvider, offerFor, validStay, hotelDay, guestTitleId, rejectionInfo };
+export { createProvider, offerFor, validStay, hotelDay, guestListFor, rejectionInfo };

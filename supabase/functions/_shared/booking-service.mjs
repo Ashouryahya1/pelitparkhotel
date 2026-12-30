@@ -1,13 +1,9 @@
-import { validStay, hotelDay, guestTitleId } from "./elektra-booking.mjs";
+import { validStay, guestListFor } from "./elektra-booking.mjs";
 import { splitPayment } from "./payment-amount.mjs";
 
-function validGuest(guest) {
-  const name = (v) => typeof v === "string" && v.length <= 60 && /\p{L}/u.test(v) && !/[<>\p{C}]/u.test(v);
-  return !!guest && guestTitleId(guest.title) !== null && name(guest.first) && name(guest.last) &&
-    typeof guest.birthday === "string" && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(guest.birthday) &&
-    Date.parse(guest.birthday) <= hotelDay() && new Date(guest.birthday).toISOString().slice(0, 10) === guest.birthday &&
-    typeof guest.phone === "string" && /^\+?[\d ()-]{7,25}$/.test(guest.phone) &&
-    /^\d{7,15}$/.test(guest.phone.replace(/\D/g, ""));
+function validGuest(guest, stay = { adults: 1, ages: [] }, rate = {}) {
+  return typeof guest?.phone === "string" && /^\+?[\d ()-]{7,25}$/.test(guest.phone) &&
+    /^\d{7,15}$/.test(guest.phone.replace(/\D/g, "")) && !!guestListFor(stay, rate, guest);
 }
 
 // Local previews run in one process. Edge instances use a shared Postgres store.
@@ -67,11 +63,10 @@ function bookingService(provider, live = false, store = memoryStore()) {
   async function confirm(input) {
     const { ticket, index, guest } = input || {};
     if (typeof ticket !== "string" || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(ticket) ||
-        !Number.isSafeInteger(index) || index < 0 || input.live !== live ||
-        (live && !validGuest(guest))) return { status: "invalid" };
+        !Number.isSafeInteger(index) || index < 0 || input.live !== live) return { status: "invalid" };
     const quote = await store.load(ticket);
     if (!quote) return { status: "expired" };
-    if (!quote.rates[index]) return { status: "invalid" };
+    if (!quote.rates[index] || (live && !validGuest(guest, quote.stay, quote.rates[index]))) return { status: "invalid" };
     return store.once(ticket, () => complete(quote, index, guest, ticket));
   }
   return { search, confirm };
