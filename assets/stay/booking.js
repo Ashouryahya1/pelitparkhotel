@@ -1,4 +1,4 @@
-import { bookingLabels } from "./booking-labels.js?v=party1";
+import { bookingLabels } from "./booking-labels.js?v=lead1";
 
 const wa = "https://wa.me/905521510012";
 const pictures = {
@@ -8,7 +8,7 @@ const pictures = {
 const sizes = { economy: 15, standard: 20, deluxe: 35, twin: 40, family: 60 };
 const notice = '<div class="bk-notice" lang="tr" dir="ltr" role="note"><strong>Önemli bilgi</strong> Aynı odada konaklayacak T.C. vatandaşı çiftlerin girişte evlilik cüzdanlarını ibraz etmeleri gerekmektedir.</div>';
 
-export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today }) {
+export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker }) {
   // Only the Supabase browser key belongs here. All hotel credentials stay on the server.
   const endpoint = production ? "https://dhnstejoddejoyzhfkqi.supabase.co/functions/v1/pelit-web-booking/" : "/api/booking/";
   const headers = { "Content-Type": "application/json" };
@@ -31,12 +31,12 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   const get = (selector) => page.querySelector(selector);
   const formatter = new Intl.NumberFormat(locale, { style: "currency", currency: "TRY", currencyDisplay: "narrowSymbol" });
   const money = (n) => `<bdi dir="ltr">${formatter.format(n)}</bdi>`;
-  const field = (key, auto, type = "text", prefix = "") => `<label class="bk-${key}">${b[key]}
-    <input name="${prefix}${key}" type="${type}" autocomplete="${auto}" required maxlength="${type === "tel" ? 25 : 60}"
+  const field = (key, auto, type = "text") => `<label class="bk-${key}">${b[key]}
+    <input name="${key}" type="${type}" autocomplete="${auto}" required maxlength="${type === "tel" ? 25 : 60}"
       dir="${type === "text" ? "auto" : "ltr"}" ${type === "tel" ? 'placeholder="+90 …" inputmode="tel"' : type === "date" ? 'max="' + iso(today()) + '"' : ""}></label>`;
-  const titles = (prefix = "") => `<div class="bk-titles" role="radiogroup" aria-label="${b.salutation}" aria-required="true">
-    <label><input type="radio" name="${prefix}title" value="mr" required><span>${b.mr}</span></label>
-    <label><input type="radio" name="${prefix}title" value="ms" required><span>${b.ms}</span></label>
+  const titles = `<div class="bk-titles" role="radiogroup" aria-label="${b.salutation}" aria-required="true">
+    <label><input type="radio" name="title" value="mr" required><span>${b.mr}</span></label>
+    <label><input type="radio" name="title" value="ms" required><span>${b.ms}</span></label>
   </div>`;
   const whatsapp = `<a href="${wa}" aria-label="WhatsApp" target="_blank" rel="noopener noreferrer">${icon("chat")}<span>WhatsApp</span></a>`;
   const mobile = matchMedia("(max-width: 850px)");
@@ -73,14 +73,13 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
             <div class="bk-contact-head">
               <button type="button" class="bk-change" data-bk="back">${icon("left")}${b.change}</button>
               <h3>${b.details}</h3>
-              ${titles()}
+              ${titles}
             </div>
             <div class="bk-social" hidden></div>
             <div class="bk-fields">
               ${field("first", "given-name")}${field("last", "family-name")}
               ${field("birthday", "bday", "date")}${field("phone", "tel", "tel")}
             </div>
-            <div class="bk-companions"></div>
             <div class="bk-summary"></div>
             ${lang === "tr" ? notice : ""}
             <div class="bk-preview">${b.preview}</div>
@@ -102,50 +101,8 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   const flow = get(".bk-flow");
   const feedback = get(".bk-feedback");
   form.addEventListener("input", () => { get(".bk-error").hidden = true; });
-  function updateCompanions() {
-    const host = get(".bk-companions");
-    const sections = [];
-    function add(prefix, label, age) {
-      const child = age !== undefined;
-      let section = host.querySelector('[data-person="' + prefix + '"]');
-      if (!section) {
-        section = document.createElement("div");
-        section.dataset.person = prefix;
-        section.setAttribute("role", "group");
-        section.innerHTML = `<div class="bk-contact-head"><strong></strong>${child ? "" : titles(prefix)}</div>
-          <div class="bk-fields">
-            ${field("first", "off", "text", prefix)}${field("last", "off", "text", prefix)}
-            ${child ? field("birthday", "off", "date", prefix) : ""}
-          </div>`;
-      }
-      section.setAttribute("aria-label", label);
-      section.querySelector("strong").textContent = label;
-      if (child) {
-        // Age is the completed number of years on the arrival date.
-        const birthday = section.querySelector('input[type="date"]');
-        const arrival = new Date(stay.start * 86400000);
-        const year = arrival.getUTCFullYear(), month = arrival.getUTCMonth(), day = arrival.getUTCDate();
-        const cutoff = (years) => Date.UTC(year - years, month, Math.min(day,
-          new Date(Date.UTC(year - years, month + 1, 0)).getUTCDate())) / 86400000;
-        birthday.min = iso(cutoff(age + 1) + 1);
-        birthday.max = iso(Math.min(today(), cutoff(age)));
-      }
-      sections.push(section);
-    }
-    for (let n = 2; n <= stay.adult; n++) add("adult" + n + "_", b.adultGuest.replace("{n}", n));
-    stay.ages.forEach((age, i) => add("child" + i + "_", b.childGuest.replace("{n}", i + 1).replace("{a}", age), age));
-    host.replaceChildren(...sections);
-  }
-  function guestDetails() {
-    const values = new FormData(form);
-    const read = (prefix) => {
-      const person = { first: values.get(prefix + "first"), last: values.get(prefix + "last") };
-      for (const key of ["title", "birthday"]) if (values.has(prefix + key)) person[key] = values.get(prefix + key);
-      return person;
-    };
-    return { ...read(""), phone: values.get("phone"),
-      companions: Array.from(get(".bk-companions").children, el => read(el.dataset.person)) };
-  }
+  // A restored search may have ages only. Birth dates never go into browser storage.
+  const needsBirthdays = () => hasRates && stay.child > stay.childBirthdays.length;
   function updateDates() {
     const range = get("[data-do=in]");
     range.innerHTML = `${icon("cal")}<span>${dates()}</span>${icon("down")}`;
@@ -249,7 +206,6 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     if (selection) preferred = selection;
     pending?.abort();
     updateDates();
-    updateCompanions();
     step(false);
     get(".bk-error").hidden = true;
     if (!hasRates) return fallback();
@@ -343,12 +299,13 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!result || !selection || submitting || completed || flow.hidden) return;
-    const guest = guestDetails();
+    if (needsBirthdays()) return guestPicker();
+    const guest = Object.fromEntries(new FormData(form));
+    if (stay.child) guest.childBirthdays = stay.childBirthdays;
     guest.phone = guest.phone.trim().replace(/[٠-٩]/g, (v) => v.charCodeAt(0) - 1632)
       .replace(/[۰-۹]/g, (v) => v.charCodeAt(0) - 1776);
     const valid = ["mr", "ms"].includes(guest.title) &&
-      [guest, ...guest.companions].every(person =>
-        [person.first, person.last].every((s) => /\p{L}/u.test(s) && !/[<>\p{C}]/u.test(s))) &&
+      [guest.first, guest.last].every((s) => /\p{L}/u.test(s) && !/[<>\p{C}]/u.test(s)) &&
       /^\+?[\d ()-]{7,25}$/.test(guest.phone) && /^\d{7,15}$/.test(guest.phone.replace(/\D/g, "")) &&
       guest.birthday <= iso(today());
     const error = get(".bk-error");
@@ -403,6 +360,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   page.addEventListener("close", () => {
     pending?.abort();
     form.reset();
+    stay.childBirthdays = [];
     if (location.hash === "#booking") {
       if (history.state?.booking) history.back();
       else history.replaceState(null, "", location.pathname + location.search);
@@ -416,6 +374,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     get(".bk-edits").hidden = false;
     page.showModal();
     refresh();
+    if (needsBirthdays()) guestPicker();
   }
   function close() {
     if (submitting) {

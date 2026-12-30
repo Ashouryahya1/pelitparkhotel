@@ -92,7 +92,8 @@ assert.deepEqual(seen, homeSet);
 const script = new vm.Script(read("assets/stay/stay.js"));
 function fixture(lang, saved, origin) {
   const nodes = new Map(),
-    events = {};
+    events = {}, pickerEvents = {}, apply = {};
+  let stored;
   function find(key) {
     if (!key.startsWith("#") && !key.startsWith(".userline")) return null;
     if (!nodes.has(key))
@@ -100,7 +101,9 @@ function fixture(lang, saved, origin) {
         style: { setProperty() {} },
         classList: { toggle() {} },
         clientHeight: 800,
-        addEventListener() {},
+        addEventListener(name, f) {
+          if (key === "#picker") pickerEvents[name] = f;
+        },
         setAttribute() {},
         showModal() {
           this.open = true;
@@ -108,7 +111,8 @@ function fixture(lang, saved, origin) {
         close() {
           this.open = false;
         },
-        querySelector() {
+        querySelector(selector) {
+          if (key === "#picker" && selector === "[data-do=apply]") return apply;
           return null;
         },
         querySelectorAll() {
@@ -141,7 +145,7 @@ function fixture(lang, saved, origin) {
     URL,
     URLSearchParams,
     window: { PelitLabels: labels, scrollY: 0 },
-    sessionStorage: { getItem: () => JSON.stringify(saved), setItem() {} },
+    sessionStorage: { getItem: () => JSON.stringify(saved), setItem: (_, value) => { stored = JSON.parse(value); } },
     matchMedia: () => ({ matches: true }),
     addEventListener() {},
     innerWidth: 375,
@@ -149,7 +153,15 @@ function fixture(lang, saved, origin) {
   };
   script.runInNewContext(context);
   const click = (dataset) => events.click({ target: { closest: () => ({ dataset, closest: () => true }) } });
-  return { find, dest, click };
+  function birthday(i, value) {
+    const label = {};
+    pickerEvents.input({ target: {
+      value, dataset: { childBirth: String(i) }, matches: s => s === "[data-child-birth]",
+      setAttribute() {}, closest: () => ({ querySelector: () => label }),
+    } });
+    return { age: label.textContent, disabled: apply.disabled };
+  }
+  return { find, dest, click, birthday, stored: () => stored };
 }
 const now = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Istanbul",
@@ -165,6 +177,10 @@ for (const lang of Object.keys(navigationLanguages)) {
   const publicSite = fixture(lang, stay, "https://pelitparkhotel.com/");
   assert.equal(publicSite.dest.href, "#booking");
   assert.equal(publicSite.dest.dataset.picker, "booking");
+  publicSite.click({ do: "guests" });
+  const picker = publicSite.find("#picker").innerHTML;
+  assert(picker.includes('data-child-birth="1"') && !picker.includes("data-age="), lang);
+  assert(!picker.includes("undefined") && !picker.includes("{n}"), lang);
   const { dest, find, click } = fixture(lang, stay);
   assert.equal(dest.origin, new URL(booking.engineUrl).origin);
   assert.deepEqual(Object.fromEntries(dest.searchParams), {
@@ -190,6 +206,27 @@ for (const lang of Object.keys(navigationLanguages)) {
       if (name !== "s4") assert(html.includes('data-do="accept"'), lang + " " + name);
     }
   }
+}
+// The child has a birthday two days from now. Check both sides of the
+// birthday and verify that the browser stores only search criteria.
+{
+  const ui = fixture("ar", { ...stay, child: 0, ages: [] }, "https://pelitparkhotel.com/");
+  ui.click({ do: "guests" });
+  ui.click({ count: "child", k: "1" });
+  const born = iso(start + 1 - 1461);
+  assert(ui.birthday(0, iso(start)).disabled);
+  assert(ui.birthday(0, iso(start - 5200)).disabled);
+  assert.deepEqual(ui.birthday(0, born), { age: 3, disabled: false });
+  ui.click({ do: "apply" });
+  assert.deepEqual(ui.stored(), { start, end: start + 2, adult: 2, child: 1, ages: [3] });
+  ui.click({ do: "in" });
+  ui.click({ day: String(start + 1) });
+  ui.click({ do: "apply" });
+  assert.deepEqual(ui.stored(), { start: start + 1, end: start + 2, adult: 2, child: 1, ages: [4] });
+  ui.click({ do: "guests" });
+  ui.click({ count: "child", k: "-1" });
+  ui.click({ count: "child", k: "1" });
+  assert(!ui.find("#picker").innerHTML.includes(born));
 }
 console.log(
   "Validated shared navigation on " +

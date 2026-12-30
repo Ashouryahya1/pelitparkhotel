@@ -14,7 +14,7 @@ const profile = { first: "Test", last: "Guest", birthday: "1993-05-01", phone: "
 const guest = { ...profile, title: "mr" };
 const companion = { title: "ms", first: "Second", last: "Adult" };
 const child = age => ({ first: "Young", last: "Visitor", birthday: date(12 - Math.ceil((age + 0.5) * 365.25)) });
-const party = { ...guest, companions: [companion, child(3)] };
+const party = { ...guest, childBirthdays: [child(3).birthday] };
 const row = {
   "hotel-id": 30560, "room-type-id": 450806, "board-type": "RO", "board-type-id": 14,
   "rate-type-id": 2, "rate-code-id": 99, "price-agency-id": 123, "days-count": 2, "room-to-sell": 1,
@@ -65,8 +65,9 @@ async function testRates() {
     assert.equal(payload["contact-last-name"], guest.last);
     assert.equal(payload["adult-count"], 2);
     assert.equal(payload["guest-list"].length, 3);
-    assert.deepEqual(payload["guest-list"][1], { "title-id": 1, name: companion.first, surname: companion.last });
-    assert.equal(payload["guest-list"][2].birthday, child(3).birthday);
+    assert.deepEqual(payload["guest-list"][1], { "title-id": 0, name: "Misafir", surname: "2" });
+    assert.deepEqual(payload["guest-list"][2], { "title-id": 2, name: "Misafir", surname: "3", birthday: child(3).birthday });
+    assert.match(payload["res-notes"], /Child ages: 3\. Additional guest details are provisional\. Update at check-in\./);
     sentGroups.push(payload["adult-count"]);
     assert.equal(payload["younger-child-count"], 1);
     assert(!("nationality" in payload || "contact-email" in payload));
@@ -89,6 +90,10 @@ async function testRates() {
   for (const companions of [[], [companion], [companion, child(5)], [{ ...companion, title: "" }, child(3)], [null, child(3)]]) {
     assert.equal((await live.confirm({ ...input, guest: { ...guest, companions } })).status, "invalid");
   }
+  for (const childBirthdays of [[], [null], ["2024-02-31"], [date(1)], [child(4).birthday], [child(3).birthday, child(3).birthday]]) {
+    assert.equal((await live.confirm({ ...input, guest: { ...guest, childBirthdays } })).status, "invalid");
+  }
+  assert(!validGuest({ ...party, companions: [companion, child(3)] }, stay));
   assert.equal(writes, 0);
   const [a, b] = await Promise.all([live.confirm(input), live.confirm(input)]);
   assert.equal(a.reference, "740");
@@ -134,8 +139,9 @@ async function testGuestListCompleteness() {
     [2, [1, 10], "mr", { "baby-count": 1, "elder-child-count": 1 }],
     [1, [10, 1], "mr", { "baby-count": 1, "elder-child-count": 1 }],
   ]) {
-    const companions = [...Array.from({ length: adults - 1 }, () => companion), ...ages.map(child)];
-    const result = await provider.reserve({ ...stay, adults, ages }, { ...rate, pax }, { ...guest, title, companions }, "TEST");
+    const contact = { ...guest, title };
+    if (ages.length) contact.childBirthdays = ages.map(n => child(n).birthday);
+    const result = await provider.reserve({ ...stay, adults, ages }, { ...rate, pax }, contact, "TEST");
     assert.equal(result.status, "confirmed");
     const body = payloads.at(-1);
     assert.equal(body["adult-count"], adults);
@@ -150,12 +156,52 @@ async function testGuestListCompleteness() {
     const guests = body["guest-list"];
     assert.equal(guests.length, adults + ages.length);
     assert.deepEqual(guests[0], { "title-id": title === "mr" ? 0 : 1, name: guest.first, surname: guest.last, birthday: guest.birthday });
-    for (const other of guests.slice(1, adults)) assert.deepEqual(other, { "title-id": 1, name: companion.first, surname: companion.last });
+    assert.equal(body["res-notes"], "Pay at hotel" + (ages.length ? ". Child ages: " + ages.join(", ") : "") +
+      (guests.length > 1 ? ". Additional guest details are provisional. Update at check-in." : ""));
+    for (let i = 1; i < adults; i++) {
+      assert.deepEqual(guests[i], { "title-id": 0, name: "Misafir", surname: String(i + 1) });
+    }
     for (const [i, age] of ages.entries()) {
-      assert.equal(guests[adults + i]["title-id"], age === 1 ? 3 : 2);
-      assert.equal(guests[adults + i].birthday, child(age).birthday);
+      assert.deepEqual(guests[adults + i], {
+        "title-id": age === 1 ? 3 : 2, name: "Misafir", surname: String(adults + i + 1), birthday: child(age).birthday,
+      });
     }
   }
+  // Cached forms can finish the original flow without losing entered names.
+  await provider.reserve(stay, { ...rate, pax: row["pax-count"] }, { ...guest, companions: [companion, child(3)] }, "OLD");
+  const previous = payloads.at(-1);
+  assert.deepEqual(previous["guest-list"][1], { "title-id": 1, name: companion.first, surname: companion.last });
+  assert.equal(previous["guest-list"][2].name, child(3).first);
+  assert.doesNotMatch(previous["res-notes"], /provisional/);
+}
+
+async function testLeadOnlyBooking() {
+  const sent = [];
+  const provider = createProvider({ hotel: "30560", mode: "key", secret: "example" }, async (url, opts) => {
+    if (url.endsWith("/login")) return Response.json({ success: true, jwt: "fake" });
+    if (url.includes("/price/")) {
+      assert.equal(new URL(url).searchParams.get("adult"), "2");
+      return Response.json([{ ...row, "pax-count": { adult: 2 } }]);
+    }
+    assert(url.endsWith("/createReservation"));
+    sent.push(JSON.parse(opts.body));
+    return Response.json({ success: true, "reservation-id": 4321 });
+  });
+  const service = bookingService(provider, true);
+  const { ticket } = await service.search({ ...stay, ages: [] });
+  const input = { live: true, ticket, guest: { ...guest, title: "ms", phone: "+90 555 000 0000" }, index: 0 };
+  assert.equal((await service.confirm({ ...input, guest: { ...input.guest, last: "2" } })).status, "invalid");
+  const results = await Promise.all([service.confirm(input), service.confirm(input)]);
+  assert(results.every(r => r.reference === "4321" && r.payment.now === 0));
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0]["guest-list"], [
+    { "title-id": 1, name: guest.first, surname: guest.last, birthday: guest.birthday },
+    { "title-id": 0, name: "Misafir", surname: "2" },
+  ]);
+  assert.equal(sent[0]["adult-count"], 2);
+  assert.equal(sent[0]["contact-phone"], input.guest.phone);
+  assert.equal(sent[0]["payment-type"], 2);
+  assert.equal(sent[0]["res-notes"], "Pay at hotel. Additional guest details are provisional. Update at check-in.");
 }
 
 async function testRejections() {
@@ -288,6 +334,7 @@ async function run() {
   for (const language of codes) assert(Object.values(bookingLabels(language)).every(Boolean));
   await testRates();
   await testGuestListCompleteness();
+  await testLeadOnlyBooking();
   await testRejections();
   await testWebBooking();
   await testPayments();

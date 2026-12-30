@@ -9,8 +9,6 @@ const strings = {
   stairs: "Son kat merdivenle|Stairs to the last floor|الوصول للطابق الأخير بالدرج|ბოლო სართულზე კიბით|Последний этаж по лестнице|Son mərtəbəyə pilləkənlə|طبقه آخر با پله|Letztes Stockwerk über Treppe",
   best: "En düşük fiyat|Lowest price|الأقل سعرًا|ყველაზე დაბალი ფასი|Лучшая цена|Ən aşağı qiymət|کمترین قیمت|Niedrigster Preis",
   details: "Misafir bilgileri|Guest details|بيانات الضيف|სტუმრის მონაცემები|Данные гостя|Qonaq məlumatları|مشخصات مهمان|Gästedaten",
-  adultGuest: "Misafir {n}|Guest {n}|الضيف {n}|სტუმარი {n}|Гость {n}|Qonaq {n}|مهمان {n}|Gast {n}",
-  childGuest: "Çocuk {n} · Yaş {a}|Child {n} · Age {a}|الطفل {n} · العمر {a}|ბავშვი {n} · ასაკი {a}|Ребёнок {n} · Возраст {a}|Uşaq {n} · Yaş {a}|کودک {n} · سن {a}|Kind {n} · Alter {a}",
   salutation: "Hitap|Title|لقب المخاطبة|მიმართვა|Обращение|Müraciət|عنوان|Anrede",
   mr: "Bay|Mr|السيد|ბატონი|Г-н|Cənab|آقا|Herr",
   ms: "Bayan|Ms|السيدة|ქალბატონი|Г-жа|Xanım|خانم|Frau",

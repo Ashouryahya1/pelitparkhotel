@@ -41,6 +41,7 @@
     adults: "Yetişkin|Adults|البالغون|ზრდასრულები|Взрослые|Böyüklər|بزرگسالان|Erwachsene",
     children: "Çocuk|Children|الأطفال|ბავშვები|Дети|Uşaqlar|کودکان|Kinder",
     age: "Çocuk yaşı|Child’s age|عمر الطفل|ბავშვის ასაკი|Возраст ребёнка|Uşağın yaşı|سن کودک|Alter des Kindes",
+    childBirthday: "{n}. çocuğun doğum tarihi|Child {n} date of birth|تاريخ ميلاد الطفل {n}|ბავშვი {n} · დაბადების თარიღი|Дата рождения ребёнка {n}|{n}-ci uşağın doğum tarixi|تاریخ تولد کودک {n}|Geburtsdatum von Kind {n}",
     apply: "Uygula|Apply|تطبيق|არჩევა|Применить|Tətbiq et|اعمال|Übernehmen",
     dates:
       "Konaklama tarihleri|Stay dates|تواريخ الإقامة|თარიღები|Даты проживания|Qalma tarixləri|تاریخ اقامت|Reisedaten",

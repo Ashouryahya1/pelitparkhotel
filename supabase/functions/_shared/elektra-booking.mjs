@@ -27,22 +27,33 @@ const validName = (v) => typeof v === "string" && v.length <= 60 && /\p{L}/u.tes
 const validBirth = (v) => typeof v === "string" && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(v) &&
   Date.parse(v) <= hotelDay() && new Date(v).toISOString().slice(0, 10) === v;
 
-// The hotel requires an array matching the entire party. The first person
-// is the contact. Each additional adult needs their own name and title.
+// ElektraWeb requires one record per person. Only the contact is identified
+// at booking. Reception replaces the numbered records at check-in.
 function guestListFor(stay, rate, guest) {
-  const more = guest?.companions ?? [];
-  if (!Array.isArray(more) || more.length !== stay.adults + stay.ages.length - 1) return null;
+  const count = stay.adults + stay.ages.length;
+  // An already-open form can still send fully named companions.
+  const named = guest?.companions;
+  const birthdays = guest?.childBirthdays ?? [];
+  if (named !== undefined) {
+    if (!Array.isArray(named) || named.length !== count - 1 || guest.childBirthdays !== undefined) return null;
+  } else if (!Array.isArray(birthdays) || birthdays.length !== stay.ages.length) return null;
   const list = [];
   const children = [];
-  for (const [i, person] of [guest, ...more].entries()) {
-    if (!validName(person?.first) || !validName(person?.last)) return null;
+  for (let i = 0; i < count; i++) {
+    const provisional = i > 0 && !named;
+    const person = i === 0 ? guest : named?.[i - 1];
+    if (!provisional && (!validName(person?.first) || !validName(person?.last))) return null;
     const child = i >= stay.adults;
-    const title = child ? 2 : guestTitleId(person.title);
+    // The API requires a numeric title even for provisional adults.
+    const title = child ? 2 : provisional ? 0 : guestTitleId(person.title);
     if (title === null) return null;
-    const entry = { "title-id": title, name: person.first.trim(), surname: person.last.trim() };
+    const entry = provisional
+      ? { "title-id": title, name: "Misafir", surname: String(i + 1) }
+      : { "title-id": title, name: person.first.trim(), surname: person.last.trim() };
     if (i === 0 || child) {
-      if (!validBirth(person.birthday)) return null;
-      entry.birthday = person.birthday;
+      const birthday = provisional ? birthdays[i - stay.adults] : person.birthday;
+      if (!validBirth(birthday)) return null;
+      entry.birthday = birthday;
     }
     if (child) {
       const age = Number(stay.from.slice(0, 4)) - Number(entry.birthday.slice(0, 4)) -
@@ -213,7 +224,8 @@ function createProvider(config, request = fetch, onReject = () => {}) {
         "contact-first-name": guest.first.trim(), "contact-last-name": guest.last.trim(),
         "contact-phone": guest.phone.trim(),
         "voucher-no": voucher, "payment-type": 2,
-        "res-notes": "Pay at hotel" + (stay.ages.length ? ". Child ages: " + stay.ages.join(", ") : ""),
+        "res-notes": "Pay at hotel" + (stay.ages.length ? ". Child ages: " + stay.ages.join(", ") : "") +
+          (guests.length > 1 && !guest.companions ? ". Additional guest details are provisional. Update at check-in." : ""),
       }),
     });
     const data = await response.json();

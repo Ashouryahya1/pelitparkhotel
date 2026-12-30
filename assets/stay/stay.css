@@ -347,8 +347,10 @@ body[data-stay] :is(section,article,div)[id]{scroll-margin-block-start:20px}
 .pp-shell #tripDates{padding-inline:15px 10px}
 .pp-shell #tripGuests{padding:8px 15px;min-height:44px;gap:7px}
 .pp-shell #sticky .pp-wa{border-radius:50%;width:44px;height:44px;background:#11624d;color:white;display:flex;justify-content:center;align-items:center;margin-inline-start:4px}
-.pp-shell .pp-age{display:flex;align-items:center;justify-content:space-between;padding:5px 0}
-.pp-shell .pp-age select{background:#fff;border:1px solid #b9c7c9;padding:9px 20px;min-width:94px;min-height:44px;font:inherit;color:var(--ink);border-radius:12px}
+.pp-shell .pp-age{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;flex-wrap:wrap}
+.pp-shell .pp-age :is(select,input){box-sizing:border-box;background:#fff;border:1px solid #b9c7c9;padding:9px 12px;min-width:94px;min-height:44px;font:inherit;color:var(--ink);border-radius:12px}
+.pp-shell .pp-age small{display:block;color:#466068}
+.pp-shell .pp-age input[aria-invalid=true]{border-color:#ac302e}
 .pp-shell .faint{font-size:.93rem;color:#466068;line-height:1.6}
 .pp-shell .roomchoice+.faint{margin-top:16px}
 .pp-shell .miniTotal a{text-decoration:underline;text-underline-offset:3px}

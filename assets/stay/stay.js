@@ -166,7 +166,7 @@
     const n = (k) => +parts.find((p) => p.type === k).value;
     return Date.UTC(n("year"), n("month") - 1, n("day")) / 86400000;
   }
-  const stay = { start: today(), end: today() + 1, adult: 2, child: 0, ages: [], room: "deluxe", meal: false };
+  const stay = { start: today(), end: today() + 1, adult: 2, child: 0, ages: [], childBirthdays: [], room: "deluxe", meal: false };
   const rooms = ["deluxe", "twin", "standard"];
   const brief = (s) => "<bdi>" + dateLabel(s.start) + "</bdi> – <bdi>" + dateLabel(s.end) + "</bdi>";
   const closeBtn = () =>
@@ -243,6 +243,7 @@
   const production = ["https://pelitparkhotel.com", "https://www.pelitparkhotel.com"].includes(location.origin);
   const hasRates = production || !!$('meta[name="pelit-booking"][content="enabled"]');
   const useBooking = bookingAssets?.bookingJs && (hasRates || lang === "tr");
+  const collectBirthdays = useBooking && hasRates;
   let bookingPage, bookingLoad, preference;
   function openBooking() {
     if (!bookingAssets?.bookingJs || location.hash !== "#booking") return;
@@ -261,7 +262,7 @@
     bookingLoad.then(([module]) => {
       if (location.hash !== "#booking") return;
       bookingPage ??= module.bookingPage({
-        stay, lang, t, locale: locale(), icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today,
+        stay, lang, t, locale: locale(), icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker,
       });
       bookingPage.open(preference);
       preference = undefined;
@@ -442,13 +443,33 @@
       t("apply") +
       "</button></div></div>";
   }
+  // Price a child by completed years at check-in, even after a change of dates.
+  // Only the age is saved in the search or sent to the rates endpoint.
+  function ageAtArrival(birth, start) {
+    if (!birth || birth > iso(today())) return null;
+    const arrival = iso(start);
+    const years = Number(arrival.slice(0, 4)) - Number(birth.slice(0, 4)) - Number(birth.slice(5) > arrival.slice(5));
+    return years >= 0 && years <= 12 ? years : null;
+  }
+  function updateChildAges(s) {
+    if (!collectBirthdays) return;
+    s.childBirthdays = s.childBirthdays.slice(0, s.child);
+    s.ages = Array.from({ length: s.child }, (_, i) => ageAtArrival(s.childBirthdays[i], s.start));
+  }
   function applyPicker() {
+    updateChildAges(draft);
+    if (!validStay(draft)) {
+      guestForm();
+      return false;
+    }
     Object.assign(stay, draft);
     picker.close();
     updateStay();
+    return true;
   }
-  function guestPicker() {
-    draft = { ...stay, ages: [...stay.ages] };
+  function guestPicker(option = stay) {
+    draft = { ...option, ages: [...option.ages] };
+    updateChildAges(draft);
     guestForm();
     picker.showModal();
   }
@@ -476,9 +497,19 @@
       icon("plus") +
       "</button></div></div>";
 
+    // A child must still be under 13 on arrival. Clamp a leap-day
+    // anniversary to the last day of February in the earlier year.
+    const arrival = new Date(draft.start * 86400000);
+    const year = arrival.getUTCFullYear() - 13, month = arrival.getUTCMonth();
+    const day = Math.min(arrival.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate());
+    const earliest = iso(Date.UTC(year, month, day + 1) / 86400000);
     const ages = draft.ages
       .map(
-        (v, i) =>
+        (v, i) => collectBirthdays ?
+          `<label class="pp-age"><span>${t("childBirthday").replace("{n}", i + 1)}
+            <small>${t("age")} · <bdi aria-live="polite">${v ?? "0–12"}</bdi></small></span>
+            <input type="date" dir="ltr" data-child-birth="${i}" autocomplete="off" required
+              min="${earliest}" max="${iso(today())}" value="${draft.childBirthdays[i] || ""}"></label>` :
           '<label class="pp-age">' +
           t("age") +
           " " +
@@ -510,6 +541,16 @@
   picker.addEventListener("change", (e) => {
     if (!e.target.matches("[data-age]")) return;
     draft.ages[+e.target.dataset.age] = +e.target.value;
+    picker.querySelector("[data-do=apply]").disabled = !validStay(draft);
+  });
+  picker.addEventListener("input", (e) => {
+    if (!e.target.matches("[data-child-birth]")) return;
+    const i = Number(e.target.dataset.childBirth);
+    draft.childBirthdays[i] = e.target.value;
+    const age = ageAtArrival(e.target.value, draft.start);
+    draft.ages[i] = age;
+    e.target.closest("label").querySelector("bdi").textContent = age ?? "0–12";
+    e.target.setAttribute("aria-invalid", String(age === null));
     picker.querySelector("[data-do=apply]").disabled = !validStay(draft);
   });
   // On-device, multilingual intent matching. Never sends the visitor's query to a service.
@@ -665,6 +706,7 @@
       s.end = fixed.end ?? s.start + (days || stay.end - stay.start);
     }
     if ((wantsDates && !fixed) || s.end > today() + 730) return { msg: t("tryDates"), dates: true };
+    updateChildAges(s);
     const hasRoom = !!(
       fixed ||
       bed ||
@@ -1079,6 +1121,10 @@
   }
   picker.addEventListener("close", () => {
     thenSearch = false;
+    if (!picker.open) {
+      picker.replaceChildren();
+      draft = null;
+    }
   });
   const submitSearch = () => {
     if (useBooking) preference = { room: stay.adult + stay.child > 3 ? "family" : stay.room, breakfast: stay.meal };
@@ -1139,7 +1185,10 @@
       draft[a.count] += +a.k;
       if (a.count === "child") {
         if (+a.k > 0) draft.ages.push(null);
-        else draft.ages.pop();
+        else {
+          draft.ages.pop();
+          draft.childBirthdays.length = Math.min(draft.childBirthdays.length, draft.child);
+        }
       }
       guestForm();
       const active = picker.querySelector('[data-count="' + a.count + '"][data-k="' + a.k + '"]');
@@ -1188,8 +1237,7 @@
       case "apply":
         if (validStay(draft)) {
           const go = thenSearch;
-          applyPicker();
-          if (go) submitSearch();
+          if (applyPicker() && go) submitSearch();
         }
         break;
       case "editDates":
@@ -1205,9 +1253,7 @@
           panel.close();
           if (!validStay(option)) {
             thenSearch = true;
-            draft = { ...option, ages: [...option.ages] };
-            guestForm();
-            picker.showModal();
+            guestPicker(option);
             return;
           }
           Object.assign(stay, option);

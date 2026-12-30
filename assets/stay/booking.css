@@ -103,10 +103,6 @@
 }
 #pp-booking .bk-change, #pp-booking .bk-continue { display: none }
 #pp-booking .bk-contact-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px }
-#pp-booking .bk-companions > div { border-top: 1px solid var(--border); padding-top: 10px }
-#pp-booking .bk-companions .bk-fields { margin-block: 8px 14px }
-#pp-booking .bk-companions .bk-birthday { grid-column: 1 / -1 }
-#pp-booking .bk-contact:has(.bk-companions > div) { position: static }
 #pp-booking .bk-titles { display: flex; gap: 6px; font-size: 15px }
 #pp-booking .bk-titles label { position: relative; cursor: pointer }
 #pp-booking .bk-titles input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
