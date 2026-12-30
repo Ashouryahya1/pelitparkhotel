@@ -38,16 +38,17 @@ export function bookingHandler({ service, clientKey, salt, limit }) {
       return reply(403, { status: "invalid" });
     const path = new URL(req.url).pathname;
     const search = path.endsWith("/pelit-web-booking/rates");
-    if (!search && !path.endsWith("/pelit-web-booking/confirm")) return reply(404, { status: "invalid" });
+    const status = path.endsWith("/pelit-web-booking/status");
+    if (!search && !status && !path.endsWith("/pelit-web-booking/confirm")) return reply(404, { status: "invalid" });
     let data;
     try { data = await readBody(req); } catch { return reply(400, { status: "invalid" }); }
     // The publishable project key identifies the site client, not a guest.
     // Check limits server-side. Confirmation also requires a fresh random ticket.
     const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
     try {
-      if (!await limit(await bucket((search ? "rates:" : "confirm:") + ip), search ? 50 : 8))
+      if (!await limit(await bucket((search ? "rates:" : status ? "status:" : "confirm:") + ip), search ? 50 : status ? 20 : 8))
         return reply(429, { status: "busy" });
-      const result = await (search ? service.search(data) : service.confirm(data));
+      const result = await (search ? service.search(data) : status ? service.status(data) : service.confirm(data));
       return reply(200, result);
     } catch {
       // Never echo or log upstream errors, guest fields, or credentials.

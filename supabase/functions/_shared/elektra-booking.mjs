@@ -7,6 +7,8 @@ const rooms = new Map([
   [450806, "deluxe"],
   [450952, "family"],
 ]);
+// The list API returns room-code, whereas /price returns the room name.
+const roomCodes = { economy: "EKO", standard: "STD", twin: "TWN", deluxe: "D-DBL", family: "AİLE" };
 const api = "https://bookingapi.elektraweb.com";
 const day = 86400000;
 
@@ -138,6 +140,26 @@ function rejectionInfo(http, data) {
   return { http, code: /^\d{3,5}(-[A-Z]{1,3})?$/.test(code) ? code : null, fields: [...new Set(fields)] };
 }
 
+// createReservation also issues IDs for offers (Teklif). Only a matching
+// row in the active Reservation list is evidence of a booked room.
+function matchesReservation(row, reference, voucher, stay, rate, hotel) {
+  const { room, total, breakfast, refundable } = rate.offer;
+  const date = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(v) ? v.slice(0, 10) : null;
+  const amount = row?.["reservation-total-price"];
+  const guests = row?.["guest-list"];
+  return row?.["hotel-id"] === Number(hotel) && String(row["reservation-id"]) === reference &&
+    row["voucher-no"] === voucher && (!("reservation-status" in row) || row["reservation-status"] === "Reservation") &&
+    date(row["check-in-date"]) === stay.from && date(row["check-out-date"]) === stay.to &&
+    row["reservation-room-count"] === 1 && row["room-type"] === roomCodes[room] &&
+    row["board-type"] === (breakfast ? "BB" : "RO") &&
+    row["rate-type"] === (refundable ? "Refundable" : "Non-Refundable") &&
+    Array.isArray(guests) && guests.length === stay.adults + stay.ages.length &&
+    (!("adult-count" in row) || row["adult-count"] === stay.adults) &&
+    row["reservation-currency"] === "TRY" && row["reservation-paid-price"] === 0 &&
+    // ElektraWeb can round the discount separately by one kuruş.
+    Number.isFinite(amount) && amount > 0 && Math.abs(Math.round(amount * 100) - Math.round(total * 100)) <= 1;
+}
+
 // Only send display fields to the browser. Never forward login responses,
 // upstream error messages, inventory, commissions or the hotel's credentials.
 function createProvider(config, request = fetch, onReject = () => {}) {
@@ -166,14 +188,14 @@ function createProvider(config, request = fetch, onReject = () => {}) {
     pending ??= login().finally(() => { pending = null; });
     return pending;
   }
-  async function get(path, retry = true) {
+  async function get(path, retry = true, timeout = 8000) {
     const session = await getSession();
     const response = await request(api + "/hotel/" + config.hotel + "/" + path, {
-      headers: { authorization: "Bearer " + session.token }, redirect: "error", signal: AbortSignal.timeout(8000),
+      headers: { authorization: "Bearer " + session.token }, redirect: "error", signal: AbortSignal.timeout(timeout),
     });
     if (response.status === 401 && retry) {
       if (session === current) current = null;
-      return get(path, false);
+      return get(path, false, timeout);
     }
     if (!response.ok) throw new Error("Rate service unavailable");
     return response.json();
@@ -205,6 +227,23 @@ function createProvider(config, request = fetch, onReject = () => {}) {
       return [{ offer, ids, pax: row["pax-count"], nightlyNet }];
     }).sort((a, b) => a.offer.total - b.offer.total);
   }
+  async function verify(reference, voucher, stay, rate, attempts = 2) {
+    const query = new URLSearchParams({
+      "from-check-in": stay.from, "to-check-in": stay.to,
+      "reservation-status": "Reservation", "reservation-id": reference,
+    });
+    // Allow for replication lag. Retry only the scoped read, never creation.
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, 450));
+      try {
+        const data = await get("reservation-list?" + query, attempt > 0, 3000);
+        const rows = Array.isArray(data) ? data : data?.["reservation-list"];
+        if (Array.isArray(rows) && rows.length === 1 &&
+            matchesReservation(rows[0], reference, voucher, stay, rate, config.hotel)) return true;
+      } catch { /* Keep the original reference for reception, including on timeout. */ }
+    }
+    return false;
+  }
   // Do not retry this POST, even on timeout. A reservation may already exist.
   async function reserve(stay, rate, guest, voucher) {
     const guests = guestListFor(stay, rate, guest);
@@ -223,20 +262,22 @@ function createProvider(config, request = fetch, onReject = () => {}) {
         "baby-count": rate.pax?.["baby-count"] ?? 0,
         "contact-first-name": guest.first.trim(), "contact-last-name": guest.last.trim(),
         "contact-phone": guest.phone.trim(),
-        "voucher-no": voucher, "payment-type": 2,
+        "voucher-no": voucher, "payment-type": 2, // Hotel API's documented unpaid value.
         "res-notes": "Pay at hotel" + (stay.ages.length ? ". Child ages: " + stay.ages.join(", ") : "") +
           (guests.length > 1 && !guest.companions ? ". Additional guest details are provisional. Update at check-in." : ""),
       }),
     });
     const data = await response.json();
-    if (response.ok && data.success === true && /^[1-9]\d{0,18}$/.test(String(data["reservation-id"]))) {
-      return { status: "confirmed", reference: String(data["reservation-id"]) };
+    const reference = String(data?.["reservation-id"]);
+    if (/^[1-9]\d{0,14}$/.test(reference)) {
+      const active = response.ok && data.success === true && await verify(reference, voucher, stay, rate);
+      return { status: active ? "confirmed" : "pending", reference };
     }
     const info = rejectionInfo(response.status, data);
     onReject(info);
     if (data?.success !== false || response.status >= 500 || data?.["reservation-id"]) return { status: "unknown" };
     return { status: "declined" };
   }
-  return { rates, reserve };
+  return { rates, reserve, verify };
 }
-export { createProvider, offerFor, validStay, hotelDay, guestListFor, rejectionInfo };
+export { createProvider, offerFor, validStay, hotelDay, guestListFor, rejectionInfo, matchesReservation };

@@ -42,7 +42,9 @@ function createServer(service, origin) {
     if (url.pathname.startsWith("/api/booking/")) {
       if (req.method !== "POST" || req.headers.origin !== allowed.origin ||
           req.headers["content-type"]?.split(";")[0] !== "application/json") return fail(403);
-      const action = { "/api/booking/rates": service.search, "/api/booking/confirm": service.confirm }[url.pathname];
+      const action = {
+        "/api/booking/rates": service.search, "/api/booking/confirm": service.confirm, "/api/booking/status": service.status,
+      }[url.pathname];
       if (!action) return fail(404);
       const minute = Math.floor(Date.now() / 60000);
       for (const [id, entry] of limits) if (entry.minute !== minute) limits.delete(id);

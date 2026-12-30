@@ -10,7 +10,7 @@ const hotel = {
 
 export function bookingDocument(response, guest, { b, t, lang, locale, nights, marriageNote }) {
   const { confirmation: c, status, reference, payment } = response;
-  if (status !== "confirmed" || !/^[1-9]\d{0,18}$/.test(reference) || !c ||
+  if (status !== "confirmed" || !/^[1-9]\d{0,14}$/.test(reference) || c?.verified !== true ||
       !["economy", "standard", "twin", "deluxe", "family"].includes(c.room) ||
       !Number.isInteger(c.adults) || c.adults < 1 || !Number.isInteger(c.children) || c.children < 0 ||
       typeof c.breakfast !== "boolean" || typeof c.refundable !== "boolean" ||

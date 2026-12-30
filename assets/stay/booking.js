@@ -1,5 +1,5 @@
-import { bookingLabels, marriageNote } from "./booking-labels.js?v=confirmation1";
-import { bookingDocument, documentMarkup } from "./booking-document.js?v=1";
+import { bookingLabels, marriageNote } from "./booking-labels.js?v=verified1";
+import { bookingDocument, documentMarkup } from "./booking-document.js?v=verified1";
 
 const wa = "https://wa.me/905521510012";
 const pictures = {
@@ -97,7 +97,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       </div>
     </div>`;
 
-  let pending, selection, result, submitting = false, preferred, lastStay, completed = false, issued;
+  let pending, selection, result, submitting = false, preferred, lastStay, completed = false, issued, statusTimer;
   const form = get("form");
   const flow = get(".bk-flow");
   const feedback = get(".bk-feedback");
@@ -293,17 +293,51 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       get(".bk-chosen .bk-select")?.focus();
     }
   });
+  // Only the expiring ticket is sent. Never resend the guest form or create
+  // a new reservation when reception accepts a request a little later.
+  function watchRequest(ticket, reference, lead) {
+    const end = Date.now() + 15 * 60000;
+    const current = () => page.open && result?.ticket === ticket && !issued && Date.now() < end;
+    let delay = 4000;
+    async function check() {
+      if (!current()) return;
+      if (!document.hidden) {
+        try {
+          const data = await post("status", { ticket }, AbortSignal.timeout(10000));
+          if (!current() || data.status === "expired") return;
+          if (data.reference === reference && data.status === "confirmed" && data.confirmation?.verified === true) {
+            finish(data, lead);
+            return;
+          }
+        } catch { /* Leave the request number and contact link visible. */ }
+        delay = Math.min(delay * 2, 30000);
+      }
+      if (current()) statusTimer = setTimeout(check, delay);
+    }
+    statusTimer = setTimeout(check, delay);
+  }
   function finish(data, guest) {
     completed = true;
     page.scrollTop = 0;
     get(".bk-edits").hidden = true;
     get("#bk-title").textContent = t("book");
-    const ok = result.live && data.status === "confirmed" && /^[1-9]\d{0,18}$/.test(data.reference);
+    const numbered = result.live && /^[1-9]\d{0,14}$/.test(data.reference);
+    const ok = numbered && data.status === "confirmed" && data.confirmation?.verified === true;
     form.reset();
     stay.childBirthdays = [];
+    if (numbered && !ok && ["pending", "confirmed"].includes(data.status)) {
+      const text = encodeURIComponent(b.inquiry.replace("{id}", data.reference));
+      message(`<h3 tabindex="-1">${b.pending}</h3>
+        <strong>${b.requestNo} <bdi dir="ltr">${data.reference}</bdi></strong>
+        <p>${label(selection.room)} · ${guestCount()} · ${dates()}</p>
+        <p>${b.pendingHelp}</p>
+        <a class="bk-cta" href="${wa}?text=${text}" target="_blank" rel="noopener noreferrer">${icon("chat")}${b.reception} · WhatsApp</a>`);
+      feedback.querySelector("h3").focus({ preventScroll: true });
+      watchRequest(result.ticket, data.reference, { first: guest.first, last: guest.last });
+      return;
+    }
     if (ok) {
-      // A confirmed reservation always retains its number even if an older
-      // server response lacks the extended document or formatting fails.
+      // Keep the verified reference visible even if document formatting fails.
       try {
         issued = bookingDocument(data, guest, { b, t, lang, locale, nights, marriageNote });
         if (issued) {
@@ -394,6 +428,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   });
   page.addEventListener("close", () => {
     pending?.abort();
+    clearTimeout(statusTimer);
     form.reset();
     issued = null;
     feedback.replaceChildren();

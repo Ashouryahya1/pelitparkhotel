@@ -2,7 +2,7 @@
 // All upstream calls are fakes. No credentials or live reservations involved.
 const assert = require("node:assert/strict");
 const { DatabaseSync } = require("node:sqlite");
-const { validStay, hotelDay, offerFor, createProvider, rejectionInfo } = require("../supabase/functions/_shared/elektra-booking.mjs");
+const { validStay, hotelDay, offerFor, createProvider, rejectionInfo, matchesReservation } = require("../supabase/functions/_shared/elektra-booking.mjs");
 const { validGuest, bookingService } = require("../supabase/functions/_shared/booking-service.mjs");
 const { splitPayment, hostedGateway, paths } = require("../tools/lib/payment-gateway");
 const { normalizeProfile, profileRoutes } = require("../tools/lib/booking-profiles");
@@ -26,6 +26,16 @@ const row = {
 };
 const rate = { offer: offerFor(row, stay, 30560), ids: { "rate-code-id": 99 } };
 
+function savedRow(body, id) {
+  return {
+    "reservation-id": id, "voucher-no": body["voucher-no"], "hotel-id": 30560, "room-type": "D-DBL",
+    "board-type": "RO", "rate-type": "Non-Refundable", "reservation-room-count": 1,
+    "check-in-date": body["check-in"], "check-out-date": body["check-out"],
+    "reservation-total-price": body["total-price"], "reservation-currency": "TRY", "reservation-paid-price": 0,
+    "guest-list": body["guest-list"],
+  };
+}
+
 async function testRates() {
   assert(validStay(stay));
   assert(validGuest(guest));
@@ -42,7 +52,7 @@ async function testRates() {
     { "rate-rules": { "stop-sell-closed-to-arrival": true } }, { "pax-count": { adult: 2 } }]) {
     assert.equal(offerFor({ ...row, ...invalid }, stay, 30560), null);
   }
-  let logins = 0, writes = 0;
+  let logins = 0, writes = 0, posted;
   const sentGroups = [];
   const fake = async (url, opts) => {
     if (url.endsWith("/login")) {
@@ -57,9 +67,10 @@ async function testRates() {
         "is-refundable": true, "period-in-days": 13, "penalty-percentage": 100,
       } }]);
     }
+    if (url.includes("/reservation-list?")) return Response.json([savedRow(posted, 740)]);
     assert(url.endsWith("/createReservation"));
     writes++;
-    const payload = JSON.parse(opts.body);
+    const payload = posted = JSON.parse(opts.body);
     assert.equal(payload["payment-type"], 2);
     assert.equal(payload["total-price"], 125.3);
     assert.equal(payload["contact-phone"], guest.phone);
@@ -137,6 +148,7 @@ async function testGuestListCompleteness() {
   const payloads = [];
   const provider = createProvider({ hotel: "30560", mode: "key", secret: "example" }, async (url, opts) => {
     if (url.endsWith("/login")) return Response.json({ success: true, jwt: "temp" });
+    if (url.includes("/reservation-list?")) return Response.json([savedRow(payloads.at(-1), 555)]);
     assert(url.endsWith("/createReservation"));
     const body = JSON.parse(opts.body);
     payloads.push(body);
@@ -196,6 +208,7 @@ async function testLeadOnlyBooking() {
       assert.equal(new URL(url).searchParams.get("adult"), "2");
       return Response.json([{ ...row, "pax-count": { adult: 2 } }]);
     }
+    if (url.includes("/reservation-list?")) return Response.json([savedRow(sent.at(-1), 4321)]);
     assert(url.endsWith("/createReservation"));
     sent.push(JSON.parse(opts.body));
     return Response.json({ success: true, "reservation-id": 4321 });
@@ -263,14 +276,74 @@ async function testConfirmationDocument() {
     assert.equal(strict.rows[1][1], b.none);
     assert(strict.terms.some(term => term.includes(b.noRefund)));
     assert(!strict.terms.includes(b.completeAtDesk));
-    for (const status of ["unknown", "declined", "invalid", "preview", "expired", "changed", "unavailable"]) {
+    for (const status of ["pending", "unknown", "declined", "invalid", "preview", "expired", "changed", "unavailable"]) {
       assert.equal(bookingDocument({ ...response, status }, guest, options), null);
     }
     for (const invalid of [{ reference: "0" }, { reference: "<script>" }, { confirmation: undefined },
+      { confirmation: { ...response.confirmation, verified: false } },
       { payment: { ...response.payment, now: 200 } }, { confirmation: { ...response.confirmation, days: null } }]) {
       assert.equal(bookingDocument({ ...response, ...invalid }, guest, options), null);
     }
   }
+}
+
+async function testReadback() {
+  let posted, writes = 0, found = false;
+  const reads = [];
+  const provider = createProvider({ hotel: "30560", mode: "key", secret: "example" }, async (url, opts) => {
+    if (url.endsWith("/login")) return Response.json({ success: true, jwt: "test" });
+    if (url.includes("/price/")) return Response.json([row]);
+    if (url.endsWith("/createReservation")) {
+      writes++;
+      posted = JSON.parse(opts.body);
+      return Response.json({ success: true, "reservation-id": 743 });
+    }
+    reads.push([new URL(url).pathname, Object.fromEntries(new URL(url).searchParams), opts.method || "GET"]);
+    if (reads.length === 2) throw new Error("List timeout");
+    return Response.json({ "reservation-list": found ? [savedRow(posted, 743)] : [] });
+  });
+  const service = bookingService(provider, true);
+  const { ticket } = await service.search(stay);
+  const input = { ticket, index: 0, guest: party, live: true };
+  assert.equal((await service.status(input)).status, "unknown");
+  assert.equal(writes, 0);
+  const pending = { status: "pending", reference: "743" };
+  const [a, b] = await Promise.all([service.confirm(input), service.confirm(input)]);
+  assert.deepEqual(a, pending);
+  assert.deepEqual(b, pending);
+  assert.equal(reads.length, 2);
+  assert.equal(writes, 1);
+  const baseline = savedRow(posted, 743);
+  const matches = patch => matchesReservation({ ...baseline, ...patch }, "743", posted["voucher-no"], stay, rate, "30560");
+  assert(matches({ "reservation-total-price": 125.31, "check-in-date": stay.from + "T14:00:00" }));
+  for (const patch of [
+    { "reservation-status": "Teklif" }, { "reservation-status": "Cancelled" }, { "reservation-id": 999 },
+    { "hotel-id": 1 }, { "voucher-no": "PP-wrong" }, { "check-in-date": stay.to }, { "check-out-date": date(15) },
+    { "reservation-currency": "USD" }, { "reservation-total-price": 125.32 }, { "reservation-paid-price": 1 },
+    { "reservation-room-count": 2 }, { "board-type": "BB" }, { "room-type": "EKO" }, { "rate-type": "Refundable" },
+    { "guest-list": [] }, { "adult-count": 1 }, { "reservation-total-price": null },
+  ]) assert(!matches(patch), JSON.stringify(patch));
+  const check = { ticket, reference: "999", index: 99, payment: { now: 0 } };
+  assert.deepEqual(await service.status(check), pending);
+  found = true;
+  const verified = await service.status(check);
+  assert.equal(verified.status, "confirmed");
+  assert.equal(verified.confirmation.verified, true);
+  assert.equal(verified.reference, "743");
+  assert.equal(verified.payment.now, 0);
+  assert.deepEqual(await service.status(check), verified);
+  assert.deepEqual(await service.confirm(input), verified);
+  assert.equal(writes, 1);
+  assert.equal(reads.length, 4);
+  for (const read of reads) assert.deepEqual(read, ["/hotel/30560/reservation-list", {
+    "from-check-in": stay.from, "to-check-in": stay.to, "reservation-status": "Reservation", "reservation-id": "743",
+  }, "GET"]);
+  const legacy = bookingService(provider, true, {
+    load: () => ({ stay, rates: [rate] }),
+    once: () => ({ status: "confirmed", reference: "743", confirmation: { room: "deluxe" } }),
+  });
+  assert.deepEqual(await legacy.confirm(input), pending);
+  assert.equal(writes, 1);
 }
 
 async function testRejections() {
@@ -305,7 +378,7 @@ async function testWebBooking() {
     service, clientKey, salt: "test only",
     async limit(bucket, max) {
       assert.match(bucket, /^[a-f0-9]{64}$/);
-      assert([50, 8].includes(max));
+      assert([50, 20, 8].includes(max));
       return !limited;
     },
   });
@@ -335,6 +408,9 @@ async function testWebBooking() {
     assert.equal(result.payment.now, 0);
     assert(!JSON.stringify(result).includes(guest.phone));
   }
+  assert.equal(reservations, 1);
+  assert.equal((await (await send("status", { ticket: data.ticket })).json()).reference, "505");
+  assert.equal((await (await send("status", { reference: "505" })).json()).status, "invalid");
   assert.equal(reservations, 1);
   limited = true;
   assert.equal((await send("rates", stay)).status, 429);
@@ -403,6 +479,7 @@ async function run() {
   await testRates();
   await testGuestListCompleteness();
   await testLeadOnlyBooking();
+  await testReadback();
   await testConfirmationDocument();
   await testRejections();
   await testWebBooking();
