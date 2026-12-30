@@ -219,7 +219,7 @@
     }
   } catch {}
   // Use the parameters emitted by the hotel's Rezervasyonal widget.
-  // Availability, rates, room selection, payment and confirmation belong to the booking engine.
+  // Keep a working link to the original engine if the local service is offline.
   function bookingUrl(s) {
     const dest = new URL("https://pelit-park.rezervasyonal.com/");
     const params = {
@@ -239,6 +239,60 @@
   const searchLinks = [...document.links].filter(
     (a) => a.hostname === "pelit-park.rezervasyonal.com" && a.pathname === "/" && !a.search && !a.hash,
   );
+  const bookingAssets = document.currentScript?.dataset;
+  const production = ["https://pelitparkhotel.com", "https://www.pelitparkhotel.com"].includes(location.origin);
+  const hasRates = production || !!$('meta[name="pelit-booking"][content="enabled"]');
+  const useBooking = bookingAssets?.bookingJs && (hasRates || lang === "tr");
+  let bookingPage, bookingLoad, preference;
+  function openBooking() {
+    if (!bookingAssets?.bookingJs || location.hash !== "#booking") return;
+    closeMenus();
+    if (!bookingLoad) {
+      const style = document.createElement("link");
+      style.rel = "stylesheet";
+      style.href = bookingAssets.bookingCss;
+      const loaded = new Promise((resolve, reject) => {
+        style.onload = resolve;
+        style.onerror = reject;
+      });
+      document.head.append(style);
+      bookingLoad = Promise.all([import(bookingAssets.bookingJs), loaded]);
+    }
+    bookingLoad.then(([module]) => {
+      if (location.hash !== "#booking") return;
+      bookingPage ??= module.bookingPage({
+        stay, lang, t, locale: locale(), icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today,
+      });
+      bookingPage.open(preference);
+      preference = undefined;
+    }).catch(() => {
+      if (location.hash === "#booking") location.replace(bookingUrl(stay));
+    });
+  }
+  function setupBooking() {
+    if (!bookingAssets?.bookingJs) return;
+    if (useBooking) {
+      for (const link of searchLinks) {
+        const card = link.closest(".room__card, #family-suite");
+        const key = card?.dataset.ppKey || card?.id?.replace(/^room-/, "");
+        link.dataset.picker = "booking";
+        link.removeAttribute("target");
+        link.removeAttribute("data-booking-event");
+        link.addEventListener("click", (event) => {
+          if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          if (key) preference = { room: key === "family-suite" ? "family" : key };
+          history.pushState({ booking: true }, "", "#booking");
+          openBooking();
+        });
+      }
+    }
+    addEventListener("hashchange", () => {
+      if (location.hash === "#booking") openBooking();
+      else bookingPage?.close();
+    });
+    openBooking();
+  }
   function sync() {
     const compact = innerWidth < 1010;
     if (hero) {
@@ -270,11 +324,12 @@
       el.parentElement.closest("button").setAttribute("aria-label", t("dates") + " " + from + " – " + to);
     }
     for (const el of $$("[data-rate-people]")) el.textContent = people(stay.adult + stay.child);
-    const url = bookingUrl(stay);
+    const url = useBooking ? "#booking" : bookingUrl(stay);
     for (const anchor of searchLinks) anchor.href = url;
   }
   function updateStay() {
     sync();
+    bookingPage?.refresh();
     const { start, end, adult, child, ages } = stay;
     try {
       sessionStorage.setItem(storageKey, JSON.stringify({ start, end, adult, child, ages }));
@@ -1025,7 +1080,10 @@
   picker.addEventListener("close", () => {
     thenSearch = false;
   });
-  const submitSearch = () => $("#sticky a[data-stay-search]").click();
+  const submitSearch = () => {
+    if (useBooking) preference = { room: stay.adult + stay.child > 3 ? "family" : stay.room, breakfast: stay.meal };
+    $("#sticky a[data-stay-search]").click();
+  };
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button,a[data-pic],a[data-picker]");
     if (!e.target.closest("#topbar details") || e.target.closest(".pp-drop a,.pp-drop button")) closeMenus();
@@ -1035,6 +1093,7 @@
       });
     if (!b || b.disabled || !b.closest(".pp-shell")) return;
     const a = b.dataset;
+    if (a.picker === "booking") return;
     if (a.picker) {
       e.preventDefault();
       dates("in");
@@ -1193,6 +1252,7 @@
     highlight(targets[0]);
   }
   sync();
+  setupBooking();
   setupRooms();
   setupPlaces();
   scrollState();

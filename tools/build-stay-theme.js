@@ -33,6 +33,8 @@ function asset(file) {
 }
 const style = asset("stay.css"),
   script = asset("stay.js"),
+  bookingScript = asset("booking.js"),
+  bookingStyle = asset("booking.css"),
   labels = asset("labels.js");
 const pp = (name, code) => "<!-- PP:" + name + " -->" + code + "<!-- /PP:" + name + " -->";
 const ico = (k) => '<i data-icon="' + k + '" aria-hidden="true"></i>';
@@ -206,7 +208,7 @@ for (const file of files(ROOT)) {
     style +
     '"><script defer src="' +
     labels +
-    '"></script><script defer src="' +
+    '"></script><script defer data-booking-js="' + bookingScript + '" data-booking-css="' + bookingStyle + '" src="' +
     script +
     '"></script>';
   const shell =

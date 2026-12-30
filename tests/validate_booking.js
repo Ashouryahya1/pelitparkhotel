@@ -1,0 +1,244 @@
+"use strict";
+// All upstream calls are fakes. No credentials or live reservations involved.
+const assert = require("node:assert/strict");
+const { DatabaseSync } = require("node:sqlite");
+const { validStay, hotelDay, offerFor, createProvider } = require("../supabase/functions/_shared/elektra-booking.mjs");
+const { validGuest, bookingService } = require("../supabase/functions/_shared/booking-service.mjs");
+const { splitPayment, hostedGateway, paths } = require("../tools/lib/payment-gateway");
+const { normalizeProfile, profileRoutes } = require("../tools/lib/booking-profiles");
+const { createServer } = require("../tools/booking-server");
+const { codes } = require("../assets/stay/labels");
+const date = (d) => new Date(hotelDay() + 86400000 * d).toISOString().slice(0, 10);
+const stay = { from: date(12), to: date(14), adults: 2, ages: [3], lang: "tr" };
+const profile = { first: "Test", last: "Guest", birthday: "1993-05-01", phone: "+1 202 555 0100" };
+const guest = { ...profile, title: "mr" };
+const row = {
+  "hotel-id": 30560, "room-type-id": 450806, "board-type": "RO", "board-type-id": 14,
+  "rate-type-id": 2, "rate-code-id": 99, "price-agency-id": 123, "days-count": 2, "room-to-sell": 1,
+  "availability-arr": [2, 1], "pax-count": { adult: 2, "younger-child-count": 1 },
+  "rate-rules": { "min-los": 2 }, "cancellation-penalty": { "is-refundable": false },
+  "discounted-price": 125.3, price: 155, "price-arr": [95, 60], currency: "TRY",
+};
+const rate = { offer: offerFor(row, stay, 30560), ids: { "rate-code-id": 99 } };
+
+async function testRates() {
+  assert(validStay(stay));
+  assert(validGuest(guest));
+  assert(!validGuest(profile));
+  for (const title of ["", 0, 1, "child", ["ms"], null]) assert(!validGuest({ ...guest, title }));
+  for (const invalid of [{ from: date(-1) }, { to: stay.from }, { adults: 0 }, { ages: [null] }, { ages: [13] }, { to: date(800) }]) {
+    assert(!validStay({ ...stay, ...invalid }));
+  }
+  for (const invalid of [{ first: " " }, { last: "00" }, { birthday: "2023-02-29" }, { birthday: date(1) }, { phone: "1234" }]) {
+    assert(!validGuest({ ...guest, ...invalid }));
+  }
+  for (const invalid of [{ "availability-arr": [1, 0] }, { "room-to-sell": 0 }, { "hotel-id": 99 }, { "discounted-price": 0 },
+    { currency: "EUR" }, { "rate-rules": { "stop-sell": true } }, { "rate-rules": { "min-los": 3 } },
+    { "rate-rules": { "stop-sell-closed-to-arrival": true } }, { "pax-count": { adult: 2 } }]) {
+    assert.equal(offerFor({ ...row, ...invalid }, stay, 30560), null);
+  }
+  let logins = 0, writes = 0;
+  const sentTitles = [];
+  const fake = async (url, opts) => {
+    if (url.endsWith("/login")) {
+      logins++;
+      assert.equal(opts.headers.authorization, "Bearer example");
+      return Response.json({ success: true, jwt: "temp-token" });
+    }
+    assert.equal(opts.headers.authorization, "Bearer temp-token");
+    if (url.includes("/price/")) {
+      assert.equal(new URL(url).searchParams.get("childage"), "3");
+      return Response.json([row, { ...row, "cancellation-penalty": {
+        "is-refundable": true, "period-in-days": 13, "penalty-percentage": 100,
+      } }]);
+    }
+    assert(url.endsWith("/createReservation"));
+    writes++;
+    const payload = JSON.parse(opts.body);
+    assert.equal(payload["payment-type"], 2);
+    assert.equal(payload["total-price"], 125.3);
+    assert.equal(payload["contact-phone"], guest.phone);
+    const [person] = payload["guest-list"];
+    sentTitles.push(person["title-id"]);
+    assert.deepEqual(Object.keys(person).sort(), ["birthday", "name", "surname", "title-id"]);
+    assert.equal(person.birthday, guest.birthday);
+    assert.equal(payload["younger-child-count"], 1);
+    assert(!("nationality" in payload || "contact-email" in payload));
+    return Response.json({ success: true, "reservation-id": 740 });
+  };
+  const provider = createProvider({ hotel: "30560", mode: "key", secret: "example" }, fake);
+  const preview = bookingService(provider);
+  const test = await preview.search(stay);
+  assert.equal(test.offers.length, 1);
+  assert.equal(test.offers[0].room, "deluxe");
+  assert(!/temp-token|example|price-agency-id/.test(JSON.stringify(test)));
+  assert.equal((await preview.confirm({ ticket: test.ticket, index: 0, live: false })).status, "preview");
+  assert.equal(writes, 0);
+  const live = bookingService(provider, true);
+  const { ticket } = await live.search(stay);
+  const input = { ticket, index: 0, total: 0.01, live: true, guest };
+  assert.equal((await live.confirm({ ...input, index: -1 })).status, "invalid");
+  assert.equal((await live.confirm({ ...input, guest: {} })).status, "invalid");
+  assert.equal((await live.confirm({ ...input, guest: profile })).status, "invalid");
+  assert.equal(writes, 0);
+  const [a, b] = await Promise.all([live.confirm(input), live.confirm(input)]);
+  assert.equal(a.reference, "740");
+  assert.deepEqual(a, b);
+  assert.equal(a.payment.now, 0);
+  assert.equal(logins, 1);
+  assert.equal(writes, 1);
+  let searches = 0;
+  const changed = bookingService({
+    rates: async () => [searches++ ? { ...rate, offer: { ...rate.offer, total: 999 } } : rate],
+    reserve: async () => { writes++; },
+  }, true);
+  const priceCheck = await changed.confirm({ ...input, ticket: (await changed.search(stay)).ticket });
+  assert.equal(priceCheck.status, "changed");
+  assert.equal(priceCheck.replacement.offers[0].total, 999);
+  assert.equal(writes, 1);
+  const offline = bookingService({ rates: async () => [rate], reserve: async () => { writes++; throw Error(); } }, true);
+  const saved = await offline.search(stay);
+  for (let n = 0; n < 2; n++) assert.equal((await offline.confirm({ ...input, ticket: saved.ticket })).status, "unknown");
+  assert.equal(writes, 2);
+  const second = await live.search(stay);
+  const ms = await live.confirm({ ...input, ticket: second.ticket, guest: { ...profile, title: "ms" } });
+  assert.equal(ms.status, "confirmed");
+  assert.deepEqual(sentTitles, [0, 1]);
+}
+
+async function testWebBooking() {
+  const { bookingHandler } = require("../supabase/functions/pelit-web-booking/http.mjs");
+  const origin = "https://pelitparkhotel.com";
+  const clientKey = "sb_publishable_test";
+  let reservations = 0, limited = false;
+  const service = bookingService({
+    rates: async () => [rate],
+    reserve: async () => { reservations++; return { status: "confirmed", reference: "505" }; },
+  }, true);
+  const handle = bookingHandler({
+    service, clientKey, salt: "test only",
+    async limit(bucket, max) {
+      assert.match(bucket, /^[a-f0-9]{64}$/);
+      assert([50, 8].includes(max));
+      return !limited;
+    },
+  });
+  const send = (action, input, headers = {}, method = "POST") =>
+    handle(new Request("https://example.invalid/pelit-web-booking/" + action, {
+      method, headers: { origin, apikey: clientKey, "content-type": "application/json", ...headers },
+      body: input ? JSON.stringify(input) : undefined,
+    }));
+  const pre = await send("rates", null, {}, "OPTIONS");
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get("access-control-allow-origin"), origin);
+  assert.equal((await send("rates", stay, { origin: "https://example.invalid" })).status, 403);
+  assert.equal((await send("rates", stay, { apikey: "wrong" })).status, 403);
+  assert.equal((await send("rates", "x".repeat(4100))).status, 400);
+  assert.equal((await send("payments", stay)).status, 404);
+  const data = await (await send("rates", stay)).json();
+  assert.equal(data.live, true);
+  assert.deepEqual(data.offers, [rate.offer]);
+  const input = { live: true, index: 0, guest, ticket: data.ticket };
+  assert.equal((await (await send("confirm", { ...input, live: false })).json()).status, "invalid");
+  assert.equal((await (await send("confirm", { ...input, ticket: crypto.randomUUID() })).json()).status, "expired");
+  assert.equal(reservations, 0);
+  for (let n = 0; n < 2; n++) {
+    const result = await (await send("confirm", input)).json();
+    assert.equal(result.reference, "505");
+    assert.equal(result.payment.now, 0);
+    assert(!JSON.stringify(result).includes(guest.phone));
+  }
+  assert.equal(reservations, 1);
+  limited = true;
+  assert.equal((await send("rates", stay)).status, 429);
+}
+
+async function testPayments() {
+  const priced = { ...rate, nightlyNet: [55.19, 70.11] };
+  assert.throws(() => splitPayment(rate, "first_night"));
+  assert.throws(() => splitPayment({ ...rate, nightlyNet: [95, 60] }, "first_night"));
+  assert.deepEqual(splitPayment(priced, "first_night"), { currency: "TRY", total: 12530, now: 5519, atHotel: 7011 });
+  assert.equal(splitPayment(rate, "full").now, 12530);
+  const db = new DatabaseSync(":memory:");
+  const bank = {
+    checkoutOrigin: "https://example.invalid",
+    createHostedCheckout: async () => ({ url: "https://example.invalid/pay" }),
+    verifyNotification: async (event) => event,
+    getTransaction: async (orderId) => ({ orderId, status: "captured", transactionId: "demo", currency: "TRY", amount: 5519 }),
+  };
+  const gateway = hostedGateway(db, bank, "https://hotel.invalid");
+  const { orderId } = await gateway.start("key", priced, "first_night");
+  await assert.rejects(gateway.start("key", priced, "first_night"));
+  const event = { orderId, eventId: "once", verified: true };
+  await assert.rejects(gateway.webhook({ ...event, verified: false }));
+  assert.equal((await gateway.webhook(event)).recorded, true);
+  assert.equal((await gateway.webhook(event)).recorded, false);
+  assert.equal((await gateway.webhook({ ...event, eventId: "twice" })).recorded, false);
+  const full = await gateway.start("key2", priced, "full");
+  await assert.rejects(gateway.webhook({ ...event, orderId: full.orderId }));
+  db.close();
+}
+
+async function testProfiles() {
+  assert.deepEqual(normalizeProfile("facebook", { first_name: "Test", last_name: "Guest", birthday: "05/01" }),
+    { first: "Test", last: "Guest", birthday: "" });
+  assert.deepEqual(normalizeProfile("google", { given_name: "Test", family_name: "Guest",
+    birthdays: [{ date: { year: 1993, month: 5, day: 1 } }], phoneNumbers: [{ value: guest.phone }] }), profile);
+  const origin = "https://hotel.invalid";
+  assert.deepEqual(profileRoutes(origin, {}).enabled, []);
+  const routes = profileRoutes(origin, { GOOGLE_CLIENT_ID: "demo", GOOGLE_CLIENT_SECRET: "never-public" },
+    async (url) => Response.json(url.endsWith("/token") ? { access_token: "user-token" } : { given_name: "Test" }));
+  let headers = {}, status, body;
+  const res = {
+    setHeader: (name, value) => { headers[name] = value; },
+    writeHead(code, h) { status = code; Object.assign(headers, h); return this; },
+    end(text) { body = text; },
+  };
+  const req = { method: "GET", headers: {} };
+  await routes.route(req, res, new URL(origin + "/api/profile/google/start"));
+  const target = new URL(headers.location);
+  assert.equal(target.searchParams.get("scope"), "openid profile");
+  const callback = new URL(target.searchParams.get("redirect_uri"));
+  callback.searchParams.set("state", target.searchParams.get("state"));
+  callback.searchParams.set("code", "test");
+  await routes.route(req, res, callback);
+  assert.equal(status, 403);
+  req.headers.cookie = headers["Set-Cookie"].split(";")[0];
+  await routes.route(req, res, callback);
+  assert.equal(status, 200);
+  assert(body.includes("Test") && !/never-public|user-token/.test(body));
+  await routes.route(req, res, callback);
+  assert.equal(status, 403);
+}
+
+async function run() {
+  const { bookingLabels } = require("../assets/stay/booking-labels.js");
+  for (const language of codes) assert(Object.values(bookingLabels(language)).every(Boolean));
+  await testRates();
+  await testWebBooking();
+  await testPayments();
+  await testProfiles();
+  const server = createServer(bookingService({ rates: async () => [rate] }), "http://127.0.0.1");
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const http = require("node:http");
+    async function check(path, status, origin = "http://127.0.0.1") {
+      const actual = await new Promise((resolve, reject) => {
+        const request = http.request({ host: "127.0.0.1", port: server.address().port, path,
+          headers: { host: "127.0.0.1", origin, "content-type": "application/json" },
+          method: path.startsWith("/api") ? "POST" : "GET",
+        }, (res) => { res.resume(); resolve(res.statusCode); });
+        request.on("error", reject);
+        request.end(path.startsWith("/api") ? JSON.stringify(stay) : undefined);
+      });
+      assert.equal(actual, status, path);
+    }
+    await check("/ar/", 200);
+    await check("/tools/lib/booking-config.js", 404);
+    await check("/api/booking/rates", 403, "https://example.invalid");
+    await check("/api/booking/rates", 200);
+    for (const path of Object.values(paths)) await check(path, 503);
+  } finally { server.close(); }
+  console.log("Verified live-rate filtering, guest fields, rechecks, duplicate submissions, profile consent and disabled payment routes.");
+}
+run().catch((err) => { console.error(err); process.exitCode = 1; });

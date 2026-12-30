@@ -90,7 +90,7 @@ assert.deepEqual(seen, homeSet);
 // Exercise the actual browser script with just the elements used by the search
 // controls. The test never connects to the booking service or the analytics tags.
 const script = new vm.Script(read("assets/stay/stay.js"));
-function fixture(lang, saved) {
+function fixture(lang, saved, origin) {
   const nodes = new Map(),
     events = {};
   function find(key) {
@@ -117,8 +117,13 @@ function fixture(lang, saved) {
       });
     return nodes.get(key);
   }
-  const dest = new URL(booking.engineUrl);
+  const engine = new URL(booking.engineUrl);
+  const dest = origin ? {
+    hostname: engine.hostname, pathname: "/", search: "", hash: "", dataset: {},
+    closest: () => null, removeAttribute() {}, addEventListener() {},
+  } : engine;
   const document = {
+    currentScript: origin ? { dataset: { bookingJs: "/assets/stay/booking.js" } } : undefined,
     documentElement: { lang },
     links: [dest],
     body: { classList: { add() {}, toggle() {} } },
@@ -132,6 +137,7 @@ function fixture(lang, saved) {
   for (const [key, value] of Object.entries(labels)) assert(value, lang + " " + key);
   const context = {
     document,
+    location: new URL(origin || "http://127.0.0.1:8000/"),
     URL,
     URLSearchParams,
     window: { PelitLabels: labels, scrollY: 0 },
@@ -156,6 +162,9 @@ const start = Date.UTC(date.year, date.month - 1, date.day + 1) / 86400000;
 const stay = { start, end: start + 2, adult: 2, child: 2, ages: [4, 8] };
 const iso = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
 for (const lang of Object.keys(navigationLanguages)) {
+  const publicSite = fixture(lang, stay, "https://pelitparkhotel.com/");
+  assert.equal(publicSite.dest.href, "#booking");
+  assert.equal(publicSite.dest.dataset.picker, "booking");
   const { dest, find, click } = fixture(lang, stay);
   assert.equal(dest.origin, new URL(booking.engineUrl).origin);
   assert.deepEqual(Object.fromEntries(dest.searchParams), {

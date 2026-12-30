@@ -130,7 +130,13 @@ for (const file of htmlFiles) {
   for (const image of page.images) {
     if (!localTargetExists(image.src, file)) errors.push(`${rel}: missing image ${image.src}`);
   }
-  if (/https:\/\/(?:wa\.me|api\.whatsapp\.com|pelit-park\.rezervasyonal\.com)/i.test(page.html)) {
+  // The isolated measurement iframe checks the engine's origin but has no
+  // outgoing booking links. It must not bootstrap the site's click trackers.
+  if (rel === "assets/measurement/booking-confirmed.html") {
+    if (page.anchors.length || /booking-events\.js/.test(page.html) || !page.html.includes("event.origin!==engine")) {
+      errors.push(`${rel}: booking measurement must remain isolated`);
+    }
+  } else if (/https:\/\/(?:wa\.me|api\.whatsapp\.com|pelit-park\.rezervasyonal\.com)/i.test(page.html)) {
     const trackingScripts = page.html.match(/<script\s+src=["']\/assets\/js\/booking-events\.js(?:\?[^"']*)?["']\s*><\/script>/gi) || [];
     if (trackingScripts.length !== 1) errors.push(`${rel}: expected exactly one shared booking-events script`);
     if (/function\s+gtag_report_conversion\s*\(/.test(page.html)) errors.push(`${rel}: legacy conversion callback must be removed`);

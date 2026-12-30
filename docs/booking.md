@@ -1,0 +1,57 @@
+# Pelit Park Hotel booking
+
+GitHub Pages serves the website. On the hotel's HTTPS domain, the eight language versions use the `pelit-web-booking` Supabase Edge Function. The browser uses a publishable Supabase client key. ElektraWeb credentials stay on the server.
+
+## Production
+
+- The function in `supabase/functions/pelit-web-booking` and the Node preview import the same rate, validation and reservation code from `supabase/functions/_shared`. The production endpoints are `POST /functions/v1/pelit-web-booking/rates` and `POST /functions/v1/pelit-web-booking/confirm`.
+- Use the hotel's sales project. The private `pelit_booking` schema is already provisioned. The SQL file in `supabase/migrations` is for a fresh installation with pg_cron. Avoid pushing unrelated migrations or deploying all functions.
+- Configure [Edge Function secrets](https://supabase.com/docs/guides/functions/secrets) outside Git. `PP_WEB_ELEKTRA_KEY_B64` holds the base64-encoded ElektraWeb API key. Treat it like the original secret. `PP_WEB_LIMIT_SALT` is an independent random secret. Set `PP_WEB_MODE` to `live` for direct reservations. Setting it to `preview` disables direct writes and routes the public UI to the existing hotel engine. Deploy only `pelit-web-booking` after changing function code.
+- The handler checks the site origin and [publishable API key](https://supabase.com/docs/guides/functions/auth), limits requests, and requires a short-lived server-issued ticket for confirmation. A single atomic update claims the ticket across workers. Temporary records include the stay, offer IDs, prices and result. Guest names, birth date and telephone are sent to ElektraWeb only for confirmation. They are excluded from the quote store and application logs. Request limits use keyed hashes that change every minute. Cleanup runs every five minutes.
+- Verify rates from the Arabic and Turkish live pages after publishing. Avoid pressing the confirmation button during routine checks. Keep test bookings in local preview unless the hotel explicitly arranges a real test.
+
+## Local preview
+
+Use Node 24. Run `./tools/booking-setup.ps1` with PowerShell 7 on Windows to replace the protected credentials if necessary. The setup uses Windows DPAPI for the current account and writes to `%LOCALAPPDATA%\PelitParkHotel\booking.dat`. To revoke the key, use ElektraWeb. Remove this local file to remove the local copy. Do not run the setup on a shared account.
+
+Run `npm run booking`. The default preview at [Turkish](http://127.0.0.1:8787/#booking), [Arabic](http://127.0.0.1:8787/ar/#booking) and [English](http://127.0.0.1:8787/en/#booking) reads live TRY prices. The test button revalidates the selected rate. The guest fields stay in the browser during preview and no reservation is sent.
+
+Run `node tests/validate_booking.js` for isolated tests, or `npm test` for the site suite. The isolated tests use a simulated hotel, payment processor and OAuth server. No real booking, social account, money movement or credentials are required.
+
+## Booking service
+
+- [ElektraWeb Booking API for hotels](https://hotel.docs.bookingapi.elektraweb.com/) supplies the hotel user session, rooms and prices. The property ID and room mappings in `supabase/functions/_shared/elektra-booking.mjs` are specific to Pelit Park. Economy and Family use the property's room images from its ElektraWeb catalog. The other three photos come from the existing site.
+- The local endpoints accept JSON POST requests to `/api/booking/rates` and `/api/booking/confirm`. A 15-minute random ticket identifies the server copy of the stay and offers. The browser supplies the ticket and offer index. The server checks the current price, board, room, cancellation terms and occupancy again before sending an unpaid reservation. A changed quote needs another explicit decision.
+- The guest chooses Mr or Ms beside the name fields and provides first name, last name, birthday and phone. The server maps the chosen title to ElektraWeb's required numeric `title-id` (0 for Mr, 1 for Ms). Neither choice is preselected or inferred from the guest's profile. No nationality, country, gender field, email or identity number is sent.
+- An uncertain outcome must be checked in reception before trying again. Only a successful provider response with a reservation ID shows a confirmation.
+- Only the Turkish page displays the marriage booklet notice. It is a property instruction, with no extra checkbox.
+- In an outage the external fallback receives dates, adult count and child ages. Room and guest details are not sent in the link.
+
+## Provider verification
+
+On 30 December 2026 the hotel authorized one temporary, refundable Economy reservation for one adult, room only. ElektraWeb rejected the first request with HTTP 400 and error `1002-R` for a missing `guest-list[0].title-id`. No reservation was created by that request. With an adult title specified, the same stay succeeded without a nationality, country, gender field or email. The request used `payment-type=2` (unpaid) and the pay-at-hotel note. No card data was used.
+
+The hotel API returned a reservation ID. We cancelled that reservation immediately, verified the matching voucher in the cancelled list and its absence in the active list, and checked that room availability returned to the original count. The recorded paid amount was zero. The reservation total was one kuruş above the price endpoint's discounted amount, consistent with subtracting the separately rounded discount. No IP-based nationality lookup is needed.
+
+## Operations and alternate Node hosting
+
+1. Use a single Node process behind HTTPS. Provide `ELEKTRA_HOTEL_ID` and `ELEKTRA_API_KEY` through the server's secret manager. Set `BOOKING_ORIGIN` to the exact public HTTPS origin and `PORT` to the internal loopback port. Forward the original Host. Route the site and its API to the same process. Avoid logging request bodies or callback parameters. Apply per-client abuse controls at the proxy. The built-in limits apply to the connecting address. If scaling horizontally, move quotes and duplicate protection to shared storage.
+2. Verify the untested plans and occupancies, including child bookings, with the provider. The hotel parameters permit pay at hotel, while the two rate definitions inspected specify 100% payable now. Confirm cancellation deadlines and the provider's rounding rule before collecting any online payment. The automated suite uses simulated reservations only.
+3. Review the hotel's guest data notice, reservation and cancellation terms and contact workflow with the operator. Keep the preview setting while testing. For actual reservation writes the server requires `BOOKING_MODE=live`. Restart in preview to stop new writes. No bank collection is enabled in either mode.
+
+## Optional profile import on Node
+
+Configure only providers approved for the hotel's app. The manual form works without cookies or a social login. Provider buttons appear only when the corresponding app ID and secret are configured on the server. Register these exact callback paths on the chosen HTTPS origin.
+
+| Provider | Callback | Server configuration |
+| --- | --- | --- |
+| Google | `/api/profile/google/callback` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Facebook | `/api/profile/facebook/callback` | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` |
+
+Default authorization asks only for the basic name. If the hotel enables the [Google People API](https://developers.google.com/people/api/rest/v1/people/get) and obtains approval for the [birthday and phone scopes](https://developers.google.com/identity/protocols/oauth2/scopes), set `GOOGLE_PEOPLE_EXTRAS=1`. For approved [Facebook birthday access](https://developers.facebook.com/docs/graph-api/reference/user/), set `FACEBOOK_BIRTHDAY=1`. Missing information remains editable. A partial birthday is ignored. [Instagram Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login) only supports professional accounts and does not provide a general-purpose personal profile import.
+
+## Online payments
+
+[Turkish bank handoff](sanal-pos-entegrasyonu.md) lists proposed endpoints and configuration questions. The public function has no payment routes. The Node preview returns HTTP 503 for payment routes. `tools/lib/payment-gateway.js` has a separate hosted-checkout interface, integer kuruş calculations and an SQLite order/event ledger tested with an in-memory database. It is disconnected from live traffic.
+
+After bank selection, implement its signed notification verifier and transaction lookup, approved HTTPS checkout origin, secure credentials and a persistent database outside the web root. Use only revalidated server prices. A discounted stay without a confirmed nightly split cannot use first-night collection. Do not treat a browser return as payment. Reconcile pending and late payments, partial balances, hotel inventory holds, failed reservation creation, voids and refunds with the bank and hotel before activation. See [OWASP payment gateway integration guidance](https://cheatsheetseries.owasp.org/cheatsheets/Third_Party_Payment_Gateway_Integration_Cheat_Sheet.html).

@@ -1,0 +1,164 @@
+// Pelit Park's room-type IDs from /hotel-definitions. A new room needs a
+// reviewed description and photograph before it can be offered on the site.
+const rooms = new Map([
+  [450804, "economy"],
+  [450790, "standard"],
+  [450805, "twin"],
+  [450806, "deluxe"],
+  [450952, "family"],
+]);
+const api = "https://bookingapi.elektraweb.com";
+const day = 86400000;
+
+// ElektraWeb requires a numeric title for each guest. Zero is a valid choice.
+function guestTitleId(title) {
+  return title === "mr" ? 0 : title === "ms" ? 1 : null;
+}
+
+function hotelDay() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Istanbul",
+  }).formatToParts();
+  const get = (name) => parts.find((part) => part.type === name).value;
+  return Date.parse([get("year"), get("month"), get("day")].join("-"));
+}
+
+function validStay(s, today = hotelDay()) {
+  const validDate = (date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+  return !!s && validDate(s.from) && validDate(s.to) && Date.parse(s.from) >= today &&
+    s.from < s.to && Date.parse(s.to) <= today + day * 730 &&
+    Number.isInteger(s.adults) && s.adults >= 1 && s.adults <= 4 &&
+    Array.isArray(s.ages) && s.ages.length <= 3 &&
+    s.ages.every((v) => Number.isInteger(v) && v >= 0 && v <= 12) &&
+    ["tr", "ar", "en", "de", "ka", "fa", "ru", "az"].includes(s.lang);
+}
+
+function offerFor(row, stay, hotel) {
+  const room = rooms.get(row["room-type-id"]);
+  const nights = (Date.parse(stay.to) - Date.parse(stay.from)) / day;
+  const rules = row["rate-rules"] || row;
+  const stock = row["room-to-sell"] ?? row["room-tosell"];
+  const available = row["availability-arr"];
+  const total = row["discounted-price"] ?? row.price;
+  const penalty = row["cancellation-penalty"];
+  const pax = row["pax-count"];
+  const board = row["board-type"];
+  if (!room || row["hotel-id"] !== Number(hotel) || !["BB", "RO"].includes(board) ||
+      row.currency !== "TRY" || !Number.isFinite(total) || total <= 0 ||
+      (row["days-count"] != null && row["days-count"] !== nights) ||
+      !Number.isInteger(stock) || stock < 1 ||
+      (available != null && (!Array.isArray(available) || available.length !== nights ||
+        available.some((n) => !Number.isInteger(n) || n < 1))) ||
+      rules["stop-sell"] || rules["stop-sell-closed-to-arrival"] || rules["stop-sell-closed-to-departure"] ||
+      rules["min-los"] > nights || (rules["max-los"] > 0 && rules["max-los"] < nights) ||
+      rules["bookable-after-days"] > (Date.parse(stay.from) - hotelDay()) / day ||
+      typeof penalty?.["is-refundable"] !== "boolean") return null;
+  if (pax && (pax.adult !== stay.adults ||
+      (pax["elder-child-count"] || 0) + (pax["younger-child-count"] || 0) +
+      (pax["baby-count"] || 0) !== stay.ages.length)) return null;
+  return {
+    room, total, breakfast: board === "BB", refundable: penalty["is-refundable"],
+    days: Number.isInteger(penalty["period-in-days"]) ? penalty["period-in-days"] : null,
+    penalty: Number.isFinite(penalty["penalty-percentage"]) ? penalty["penalty-percentage"] : null,
+  };
+}
+
+// Only send display fields to the browser. Never forward login responses,
+// upstream error messages, inventory, commissions or the hotel's credentials.
+function createProvider(config, request = fetch) {
+  if (String(config.hotel) !== "30560" || !config.secret ||
+      !["key", "user", "token"].includes(config.mode)) throw new Error("Check Pelit Park Booking API settings.");
+  let pending, current;
+  async function login() {
+    const headers = { "content-type": "application/json" };
+    let body = {};
+    if (config.mode === "key") headers.authorization = "Bearer " + config.secret.replace(/^Bearer +/i, "");
+    if (config.mode === "token") body = { "login-token": config.secret };
+    if (config.mode === "user") {
+      body = { "hotel-id": Number(config.hotel), usercode: config.code, password: config.secret };
+    }
+    const response = await request(api + "/login", {
+      method: "POST", redirect: "error", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error("Login failed");
+    const data = await response.json();
+    if (!data.success || typeof data.jwt !== "string" || !data.jwt) throw new Error("Missing access token");
+    current = { token: data.jwt, until: Date.now() + 15 * 60000 };
+    return current;
+  }
+  async function getSession() {
+    if (current && current.until > Date.now()) return current;
+    pending ??= login().finally(() => { pending = null; });
+    return pending;
+  }
+  async function get(path, retry = true) {
+    const session = await getSession();
+    const response = await request(api + "/hotel/" + config.hotel + "/" + path, {
+      headers: { authorization: "Bearer " + session.token }, redirect: "error", signal: AbortSignal.timeout(8000),
+    });
+    if (response.status === 401 && retry) {
+      if (session === current) current = null;
+      return get(path, false);
+    }
+    if (!response.ok) throw new Error("Rate service unavailable");
+    return response.json();
+  }
+  async function rates(stay) {
+    if (!validStay(stay)) throw new Error("Invalid stay");
+    const params = new URLSearchParams({
+      fromdate: stay.from, todate: stay.to, adult: stay.adults, childage: stay.ages.join(","),
+      currency: "TRY", nationality: "", onlybestoffer: "false",
+      language: ["tr", "ar"].includes(stay.lang) ? stay.lang : "en",
+    });
+    const rows = await get("price/?" + params);
+    if (!Array.isArray(rows)) throw new Error("Unexpected rates");
+    return rows.flatMap((row) => {
+      const offer = offerFor(row, stay, config.hotel);
+      if (!offer) return [];
+      // Do not sell a more expensive cancellation option after its deadline.
+      if (offer.refundable && (offer.days == null || offer.days < 0 || offer.penalty == null ||
+          (Date.parse(stay.from) - hotelDay()) / day <= offer.days)) return [];
+      const keys = ["room-type-id", "rate-type-id", "rate-code-id", "board-type-id", "price-agency-id"];
+      if (!keys.every((key) => Number.isSafeInteger(row[key]))) return [];
+      const ids = Object.fromEntries(keys.map((key) => [key, row[key]]));
+      if (stay.ages.length && !row["pax-count"]) return [];
+      const nights = (Date.parse(stay.to) - Date.parse(stay.from)) / day;
+      // price-arr can contain gross nightly rates, with a stay-wide discount.
+      // Do not silently allocate it or use an average to charge a deposit.
+      const nightlyNet = nights === 1 ? [offer.total] :
+        row.price === offer.total && row["price-arr"]?.length === nights ? row["price-arr"] : null;
+      return [{ offer, ids, pax: row["pax-count"], nightlyNet }];
+    }).sort((a, b) => a.offer.total - b.offer.total);
+  }
+  // Do not retry this POST, even on timeout. A reservation may already exist.
+  async function reserve(stay, rate, guest, voucher) {
+    const titleId = guestTitleId(guest.title);
+    if (titleId === null) return { status: "invalid" };
+    const session = await getSession();
+    const response = await request(api + "/hotel/" + config.hotel + "/createReservation", {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+      headers: { authorization: "Bearer " + session.token, "content-type": "application/json" },
+      body: JSON.stringify({
+        "hotel-id": Number(config.hotel), ...rate.ids, "currency-code": "TRY",
+        "total-price": rate.offer.total, "room-count": 1, "adult-count": stay.adults,
+        "check-in": stay.from, "check-out": stay.to,
+        "guest-list": [{ "title-id": titleId, name: guest.first.trim(), surname: guest.last.trim(), birthday: guest.birthday }],
+        "elder-child-count": rate.pax?.["elder-child-count"] ?? 0,
+        "younger-child-count": rate.pax?.["younger-child-count"] ?? 0,
+        "baby-count": rate.pax?.["baby-count"] ?? 0,
+        "contact-first-name": guest.first.trim(), "contact-last-name": guest.last.trim(),
+        "contact-phone": guest.phone.trim(),
+        "voucher-no": voucher, "payment-type": 2,
+        "res-notes": "Pay at hotel" + (stay.ages.length ? ". Child ages: " + stay.ages.join(", ") : ""),
+      }),
+    });
+    const data = await response.json();
+    if (response.ok && data.success === true && /^[1-9]\d{0,18}$/.test(String(data["reservation-id"]))) {
+      return { status: "confirmed", reference: String(data["reservation-id"]) };
+    }
+    return { status: data.success === false && response.status < 500 ? "declined" : "unknown" };
+  }
+  return { rates, reserve };
+}
+export { createProvider, offerFor, validStay, hotelDay, guestTitleId };

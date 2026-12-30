@@ -1,0 +1,4 @@
+[functions.pelit-web-booking]
+# Public hotel site. The handler checks the publishable key and validates
+# confirmation tickets itself. Guests do not have a Supabase user session.
+verify_jwt = false

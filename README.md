@@ -3,7 +3,17 @@
 Static HTML, CSS, and JavaScript site published with GitHub Pages at
 `https://pelitparkhotel.com/`.
 
+The [direct booking page](https://pelitparkhotel.com/#booking) uses the
+`pelit-web-booking` Supabase Edge Function for live prices and pay-at-hotel
+reservations. See [deployment and fallback](docs/booking.md).
+
 ## Local preview
+
+For the integrated booking screen, see [booking setup](docs/booking.md).
+Run `npm run booking` with the hotel's server credentials and open
+[the local booking preview](http://127.0.0.1:8787/#booking). By default
+the server reads current rates without creating a reservation.
+The static preview below uses the external booking fallback.
 
 From the repository root:
 
