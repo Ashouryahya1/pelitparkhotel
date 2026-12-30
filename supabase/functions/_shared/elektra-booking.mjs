@@ -141,7 +141,11 @@ function rejectionInfo(http, data) {
 }
 
 function isOffer(record) {
-  return /^(?:Teklif|Offer)$/i.test(String(record?.["reservation-status"] ?? record?.status ?? "").trim());
+  // An explicit offer blocks confirmation even when another field disagrees.
+  // A false flag alone never proves an active reservation.
+  return /^(?:true|1)$/i.test(String(record?.["is-offer"] ?? "").trim()) ||
+    [record?.["reservation-status"], record?.status].some(value =>
+      /^(?:tekl[iİ]f|offer)$/i.test(String(value ?? "").trim()));
 }
 
 // createReservation also issues IDs for offers (Teklif). Only a matching

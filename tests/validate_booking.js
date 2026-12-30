@@ -316,7 +316,10 @@ async function testReadback() {
   const baseline = savedRow(posted, 743);
   const matches = patch => matchesReservation({ ...baseline, ...patch }, "743", posted["voucher-no"], stay, rate, "30560");
   assert(matches({ "reservation-total-price": 125.31, "check-in-date": stay.from + "T14:00:00" }));
+  for (const flag of [false, 0, "false", "0", null]) assert(matches({ "is-offer": flag }));
   for (const patch of [
+    { "is-offer": true }, { "is-offer": 1 }, { "is-offer": "true" }, { "is-offer": "1" },
+    { "reservation-status": "Reservation", status: "TEKLİF" }, { status: "Offer", "is-offer": false },
     { "reservation-status": "Teklif" }, { "reservation-status": "Cancelled" }, { "reservation-id": 999 },
     { "hotel-id": 1 }, { "voucher-no": "PP-wrong" }, { "check-in-date": stay.to }, { "check-out-date": date(15) },
     { "reservation-currency": "USD" }, { "reservation-total-price": 125.32 }, { "reservation-paid-price": 1 },
@@ -347,7 +350,8 @@ async function testReadback() {
 }
 
 async function testNotBooked() {
-  for (const scenario of ["explicit", "listed", "empty", "timeoutThenEmpty"]) {
+  const expectedReads = { explicit: 0, flagged: 0, listed: 1, flaggedRow: 1, conflicting: 1, empty: 2, timeoutThenEmpty: 4 };
+  for (const [scenario, expected] of Object.entries(expectedReads)) {
     let writes = 0, reads = 0, posted;
     const provider = createProvider({ hotel: "30560", mode: "key", secret: "test" }, async (url, opts) => {
       if (url.endsWith("/login")) return Response.json({ success: true, jwt: "test" });
@@ -356,12 +360,16 @@ async function testNotBooked() {
         writes++;
         posted = JSON.parse(opts.body);
         return Response.json({ success: true, "reservation-id": 781,
+          ...(scenario === "flagged" ? { "is-offer": true } : {}),
+          ...(scenario === "empty" ? { "is-offer": false } : {}),
           ...(scenario === "explicit" ? { "reservation-status": "Teklif" } : {}) });
       }
       assert(url.includes("/reservation-list?"));
       reads++;
       if (scenario === "timeoutThenEmpty" && reads <= 2) throw new Error("timeout");
       if (scenario === "listed") return Response.json([{ ...savedRow(posted, 781), status: "Offer" }]);
+      if (scenario === "flaggedRow") return Response.json([{ ...savedRow(posted, 781), "is-offer": true }]);
+      if (scenario === "conflicting") return Response.json([{ ...savedRow(posted, 781), "reservation-status": "Reservation", status: "TEKLİF" }]);
       return Response.json([]);
     });
     const service = bookingService(provider, true);
@@ -376,7 +384,7 @@ async function testNotBooked() {
     assert.deepEqual(await service.confirm(input), failure);
     assert.deepEqual(await service.status({ ticket }), failure);
     assert.equal(writes, 1);
-    assert.equal(reads, { explicit: 0, listed: 1, empty: 2, timeoutThenEmpty: 4 }[scenario]);
+    assert.equal(reads, expected, scenario);
   }
   for (const lang of codes) {
     const b = bookingLabels(lang);
