@@ -1,0 +1,222 @@
+"use strict";
+// Kuveyt Türk 3D Secure flow against a simulated bank. No real card, money or credentials.
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const { DatabaseSync } = require("node:sqlite");
+const { hashData, kuveytTurkConfig, kuveytTurkClient, endpoints } = require("../tools/lib/kuveytturk-pos");
+const { kuveytTurkCheckout, validCard, paths } = require("../tools/lib/payment-gateway");
+const { createServer, withPayments } = require("../tools/booking-server");
+
+// Vectors produced by KTPayConfig::get_hash_data in the bank's own WooCommerce module.
+assert.equal(hashData("496PP1-110000https://h/okhttps://h/failapitest", "api123"),
+  "6QuIcNdoI0OEjt8FMMX8DpUY14y7cwATQg3NOZwu7yEDK87TzE2LwHL2irXOsMIL8m2daQ4uvZVarHdrECcORQ==");
+assert.equal(hashData("1024PP7-2550apiuser", "Şifre!ğ1"),
+  "78Nqd3r6Ov2/aSuKnaHkBku52TAQCKcIEOugTYqccRZbc+GczYDerHrr2a7L0nXs4DynOIOtBZpLm+RjrqHwoQ==");
+
+assert.equal(kuveytTurkConfig({}), null);
+assert.throws(() => kuveytTurkConfig({ KT_MERCHANT_ID: "1" }), /KT_POS_ENV/);
+assert.throws(() => kuveytTurkConfig({ KT_POS_ENV: "LIVE", KT_MERCHANT_ID: "1", KT_CUSTOMER_ID: "2", KT_API_USERNAME: "u", KT_API_PASSWORD: "p" }));
+const config = kuveytTurkConfig({ KT_POS_ENV: "TEST", KT_MERCHANT_ID: "496", KT_CUSTOMER_ID: "400235", KT_API_USERNAME: "apitest", KT_API_PASSWORD: "api123" });
+
+const card = { holder: "Test Guest", number: "4111111111111111", month: "12", year: "30", cvv: "123" };
+const today = new Date("2026-12-31T12:00:00Z");
+assert(validCard(card, today));
+assert(!validCard({ ...card, number: "4111111111111112" }, today));
+assert(!validCard({ ...card, month: "13" }, today));
+assert(!validCard({ ...card, year: "26", month: "11" }, today));
+assert(validCard({ ...card, year: "26", month: "12" }, today));
+assert(!validCard({ ...card, cvv: "12" }, today));
+assert(!validCard({ ...card, holder: "<script>" }, today));
+
+// Simulated KTPay endpoints. Records each call so the tests can check what reached the bank.
+function fakeBank({ approve = true, refuse = false } = {}) {
+  const calls = [];
+  async function request(url, init) {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    if (url === endpoints.TEST.payment) {
+      if (refuse) return new Response(JSON.stringify({ Success: false, ResponseCode: "MetaDataNotFound", ResponseMessage: "Kart <b>geçersiz</b>" }));
+      return new Response('<html><body onload="document.forms[0].submit()"><form action="https://acs.invalid/3d" method="post"><input name="PaReq"></form></body></html>');
+    }
+    if (url === endpoints.TEST.provision) {
+      return Response.json({ ResponseCode: approve ? "00" : "51", ResponseMessage: approve ? "Onaylandı" : "Yetersiz bakiye", MerchantOrderId: body.merchantOrderId });
+    }
+    throw new Error("unexpected " + url);
+  }
+  return { calls, request };
+}
+
+const options = [
+  { plan: "first_night", currency: "TRY", total: 800000, now: 245050, atHotel: 554950 },
+  { plan: "full", currency: "TRY", total: 800000, now: 800000, atHotel: 0 },
+];
+
+async function testCheckout() {
+  const bank = fakeBank();
+  const db = new DatabaseSync(":memory:");
+  let clock = Date.parse("2026-12-31T12:00:00Z");
+  const checkout = kuveytTurkCheckout(db, kuveytTurkClient(config, bank.request), "https://hotel.invalid", () => clock);
+  assert.throws(() => kuveytTurkCheckout(db, {}, "http://hotel.invalid"), /HTTPS/);
+  assert.equal(checkout.offer("abc", "tr", options), null);
+  const token = checkout.offer("123456", "en", options);
+  assert.equal(checkout.offer("123456", "en", [options[1]]), token, "one offer per reservation");
+  assert.equal(checkout.view(token).status, "open");
+  assert.equal(checkout.view("nope").status, "missing");
+
+  assert.equal((await checkout.start(token, "full", { ...card, number: "123" }, "203.0.113.5")).status, "invalid");
+  assert.equal((await checkout.start(token, "deposit", card, "203.0.113.5")).status, "invalid");
+  assert.equal(bank.calls.length, 0, "bad input never reaches the bank");
+
+  const first = await checkout.start(token, "first_night", card, "203.0.113.5");
+  assert.equal(first.status, "redirect");
+  assert.match(first.html, /acs\.invalid/);
+  const sent = bank.calls[0].body;
+  assert.equal(sent.amount, "245050", "server-side amount in kuruş");
+  assert.equal(sent.currency, "0949");
+  assert.equal(sent.merchantId, 496);
+  assert.equal(sent.merchantOrderId, "PP123456-1");
+  assert.equal(sent.successUrl, "https://hotel.invalid" + paths.success);
+  assert.equal(sent.hashData, hashData("496PP123456-1245050https://hotel.invalid" + paths.success +
+    "https://hotel.invalid" + paths.failure + "apitest", "api123"));
+  assert.equal(sent.card.cardNumber, card.number);
+  assert(!JSON.stringify(db.prepare("SELECT * FROM kt_orders").all()).includes(card.number), "no card in the ledger");
+
+  // A newer attempt makes the first 3D page unusable.
+  const second = await checkout.start(token, "full", card, "203.0.113.5");
+  assert.equal(second.status, "redirect");
+  const stale = await checkout.complete(true, { Result_MerchantOrderId: "PP123456-1", Result_OrderId: "777", Result_MD: "md" });
+  assert.equal(stale.status, "failed");
+  assert.equal(bank.calls.filter((c) => c.url === endpoints.TEST.provision).length, 0);
+
+  assert.equal((await checkout.complete(true, { Result_MerchantOrderId: "PP999-1" })).status, "missing");
+  const paid = await checkout.complete(true, { Result_MerchantOrderId: "PP123456-2", Result_OrderId: "778", Result_MD: "md-2", Amount: "1" });
+  assert.equal(paid.status, "paid");
+  const provision = bank.calls.at(-1).body;
+  assert.equal(provision.amount, "800000", "stored amount, never the posted one");
+  assert.equal(provision.md, "md-2");
+  assert.equal(provision.orderId, "778");
+  assert.equal(provision.hashData, hashData("496PP123456-2800000apitest", "api123"));
+
+  // Replays and later attempts never charge twice.
+  const replay = await checkout.complete(true, { Result_MerchantOrderId: "PP123456-2", Result_OrderId: "778", Result_MD: "md-2" });
+  assert.equal(replay.status, "paid");
+  assert.equal(bank.calls.filter((c) => c.url === endpoints.TEST.provision).length, 1);
+  assert.equal(checkout.view(token).status, "paid");
+  assert.equal((await checkout.start(token, "full", card, "203.0.113.5")).status, "paid");
+
+  // Expiry.
+  const late = checkout.offer("222", "tr", options);
+  clock += 61 * 60000;
+  assert.equal(checkout.view(late).status, "expired");
+  assert.equal((await checkout.start(late, "full", card, "203.0.113.5")).status, "expired");
+}
+
+async function testRefusals() {
+  const refused = fakeBank({ refuse: true });
+  const db = new DatabaseSync(":memory:");
+  const checkout = kuveytTurkCheckout(db, kuveytTurkClient(config, refused.request), "https://hotel.invalid");
+  const token = checkout.offer("333", "tr", options);
+  assert.equal((await checkout.start(token, "full", card, "203.0.113.5")).status, "declined");
+  const row = db.prepare("SELECT status, bank_code, bank_message FROM kt_orders").get();
+  assert.equal(row.status, "failed");
+  assert.equal(row.bank_code, "MetaDataNotFound");
+  assert(!row.bank_message.includes("<"));
+  assert.equal(checkout.view(token).status, "open", "the guest can try again");
+
+  const declined = fakeBank({ approve: false });
+  const db2 = new DatabaseSync(":memory:");
+  const second = kuveytTurkCheckout(db2, kuveytTurkClient(config, declined.request), "https://hotel.invalid");
+  const t2 = second.offer("444", "ar", options);
+  await second.start(t2, "full", card, "203.0.113.5");
+  assert.equal((await second.complete(true, { Result_MerchantOrderId: "PP444-1", Result_OrderId: "9", Result_MD: "m" })).status, "failed");
+  assert.equal(second.view(t2).status, "open");
+  // A failure return never calls provision.
+  await second.start(t2, "full", card, "203.0.113.5");
+  assert.equal((await second.complete(false, { Result_MerchantOrderId: "PP444-2", ResponseMessage: "İptal" })).status, "failed");
+  assert.equal(declined.calls.filter((c) => c.url === endpoints.TEST.provision).length, 1);
+
+  // A lost provision answer is left for reception, never retried.
+  const db3 = new DatabaseSync(":memory:");
+  let provisions = 0;
+  const flaky = kuveytTurkCheckout(db3, {
+    startPayment: async () => ({ status: "redirect", html: "<form></form>" }),
+    provision: async () => { provisions++; throw new Error("timeout"); },
+  }, "https://hotel.invalid");
+  const t3 = flaky.offer("555", "tr", options);
+  await flaky.start(t3, "full", card, "203.0.113.5");
+  assert.equal((await flaky.complete(true, { Result_MerchantOrderId: "PP555-1", Result_OrderId: "1", Result_MD: "m" })).status, "processing");
+  assert.equal((await flaky.complete(true, { Result_MerchantOrderId: "PP555-1", Result_OrderId: "1", Result_MD: "m" })).status, "processing");
+  assert.equal(provisions, 1);
+  assert.equal(flaky.view(t3).status, "processing");
+  assert.equal((await flaky.start(t3, "full", card, "203.0.113.5")).status, "processing");
+}
+
+async function testServer() {
+  const bank = fakeBank();
+  const db = new DatabaseSync(":memory:");
+  const server0 = http.createServer();
+  await new Promise((r) => server0.listen(0, "127.0.0.1", r));
+  const port = server0.address().port;
+  server0.close();
+  const origin = "http://127.0.0.1:" + port;
+  const checkout = kuveytTurkCheckout(db, kuveytTurkClient(config, bank.request), origin);
+  const stay = { from: "2027-03-01", to: "2027-03-04", adults: 2, ages: [], lang: "tr" };
+  const rate = { offer: { total: 8000, refundable: true }, nightlyNet: [2450.50, 2720.25, 2829.25] };
+  const store = { load: async () => ({ stay, rates: [rate] }) };
+  const service = withPayments({
+    search: async () => ({ status: "ready" }),
+    confirm: async (input) => input.ticket === "bad" ? { status: "unknown" }
+      : { status: "confirmed", reference: "987654", confirmation: { verified: true } },
+    status: async () => ({ status: "unknown" }),
+  }, store, checkout);
+  assert.equal((await service.confirm({ ticket: "bad", index: 0 })).onlinePayment, undefined);
+  const confirmed = await service.confirm({ ticket: "t", index: 0 });
+  assert.match(confirmed.onlinePayment.url, /^\/api\/payments\/pay\?token=[\da-f-]{36}$/);
+
+  const server = createServer(service, origin, { checkout });
+  await new Promise((r) => server.listen(port, "127.0.0.1", r));
+  async function call(method, path, body, headers = {}) {
+    return new Promise((resolve, reject) => {
+      const request = http.request({ host: "127.0.0.1", port, path, method,
+        headers: { host: "127.0.0.1:" + port, ...headers } }, (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (c) => { text += c; });
+        res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text }));
+      });
+      request.on("error", reject);
+      request.end(body);
+    });
+  }
+  const form = { "content-type": "application/x-www-form-urlencoded" };
+  try {
+    const page = await call("GET", confirmed.onlinePayment.url);
+    assert.equal(page.status, 200);
+    assert.match(page.headers["content-security-policy"], /default-src 'none'/);
+    assert(!/<script/i.test(page.text), "card page runs no script");
+    assert.match(page.text, /2\.450,50 TRY/);
+    const token = new URL(origin + confirmed.onlinePayment.url).searchParams.get("token");
+    const fields = new URLSearchParams({ token, plan: "first_night", holder: "Test Guest",
+      number: "4111 1111 1111 1111", month: "12", year: "30", cvv: "123" }).toString();
+    assert.equal((await call("POST", paths.start, fields, { ...form, origin: "https://evil.invalid" })).status, 403);
+    const redirect = await call("POST", paths.start, fields, { ...form, origin });
+    assert.equal(redirect.status, 200);
+    assert.match(redirect.text, /acs\.invalid/);
+    const back = await call("POST", paths.success, new URLSearchParams({
+      Result_MerchantOrderId: "PP987654-1", Result_OrderId: "42", Result_MD: "md" }).toString(),
+    { ...form, origin: "https://sanalpos.kuveytturk.com.tr" });
+    assert.equal(back.status, 200);
+    assert.match(back.text, /Ödemeniz alındı/);
+    assert.equal((await call("POST", paths.webhook, "", form)).status, 503);
+    assert.equal((await call("GET", paths.pay + "?token=missing")).status, 404);
+  } finally {
+    server.close();
+  }
+}
+
+(async () => {
+  await testCheckout();
+  await testRefusals();
+  await testServer();
+  console.log("Verified Kuveyt Türk hashes, 3D Secure start, provision, replays, refusals and the card page.");
+})().catch((err) => { console.error(err); process.exitCode = 1; });

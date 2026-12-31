@@ -4,9 +4,12 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { bookingConfig } = require("./lib/booking-config");
 const { createProvider } = require("../supabase/functions/_shared/elektra-booking.mjs");
-const { bookingService } = require("../supabase/functions/_shared/booking-service.mjs");
+const { bookingService, memoryStore } = require("../supabase/functions/_shared/booking-service.mjs");
 const { profileRoutes } = require("./lib/booking-profiles");
-const { paths: paymentPaths } = require("./lib/payment-gateway");
+const { paths: paymentPaths, kuveytTurkCheckout } = require("./lib/payment-gateway");
+const { paymentOptions } = require("./lib/payment-options");
+const { kuveytTurkConfig, kuveytTurkClient } = require("./lib/kuveytturk-pos");
+const { payForm, resultPage } = require("./lib/payment-pages");
 
 const root = path.resolve(__dirname, "..");
 const types = {
@@ -15,7 +18,39 @@ const types = {
   ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json",
 };
 
-function createServer(service, origin) {
+// Adds an online payment link to a verified confirmation. The amounts come from the
+// server's own copy of the repriced stay, never from the browser.
+function withPayments(service, store, checkout) {
+  const nightsOf = (stay) => Math.round((Date.parse(stay.to) - Date.parse(stay.from)) / 86400000);
+  async function confirm(input) {
+    const result = await service.confirm(input);
+    if (result?.status !== "confirmed" || result.confirmation?.verified !== true) return result;
+    try {
+      const quote = await store.load(input.ticket);
+      const rate = quote?.rates?.[input.index];
+      if (!rate) return result;
+      const options = paymentOptions(rate, nightsOf(quote.stay), "TRY");
+      const token = checkout.offer(result.reference, quote.stay.lang || "tr", options);
+      return token ? { ...result, onlinePayment: { url: paymentPaths.pay + "?token=" + token } } : result;
+    } catch {
+      // Payment is optional. The reservation stands with payment at the hotel.
+      return result;
+    }
+  }
+  return { ...service, confirm };
+}
+
+async function readForm(req, max = 8192) {
+  let raw = "";
+  req.setEncoding("utf8");
+  for await (const part of req) {
+    raw += part;
+    if (raw.length > max) throw new Error("Body too large");
+  }
+  return Object.fromEntries(new URLSearchParams(raw));
+}
+
+function createServer(service, origin, { checkout = null, trustProxy = false } = {}) {
   const allowed = new URL(origin);
   const local = allowed.hostname === "127.0.0.1";
   const profiles = profileRoutes(allowed.origin);
@@ -32,12 +67,61 @@ function createServer(service, origin) {
       try { await profiles.route(req, res, url); } catch { fail(502); }
       return;
     }
-    // Reserved for the acquiring bank. Do not acknowledge callbacks or
-    // interpret the browser return as evidence of a payment.
+    // Without Kuveyt Türk settings the payment routes stay closed. A browser return
+    // is never evidence of a payment: only an approved provision call is.
     if (Object.values(paymentPaths).includes(url.pathname)) {
-      res.writeHead(503, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ status: "online_payments_disabled" }));
-      return;
+      if (!checkout || url.pathname === paymentPaths.webhook) {
+        res.writeHead(503, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ status: "online_payments_disabled" }));
+        return;
+      }
+      const page = (code, html, csp = true) => {
+        const headers = { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
+        if (csp) headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+        res.writeHead(code, headers);
+        res.end(html);
+      };
+      const retry = (state) => state.order?.token ? paymentPaths.pay + "?token=" + state.order.token : null;
+      try {
+        if (url.pathname === paymentPaths.pay) {
+          if (req.method !== "GET") return fail(405);
+          const token = url.searchParams.get("token");
+          const state = checkout.view(token);
+          if (state.status === "missing") return page(404, resultPage({ status: "failed" }));
+          if (state.status !== "open") return page(200, resultPage(state));
+          return page(200, payForm(state, { token }));
+        }
+        if (req.method !== "POST") return fail(405);
+        if (req.headers["content-type"]?.split(";")[0] !== "application/x-www-form-urlencoded") return fail(415);
+        if (url.pathname === paymentPaths.start) {
+          // Only our own card page may start a payment.
+          if (req.headers.origin !== allowed.origin) return fail(403);
+          const minute = Math.floor(Date.now() / 60000);
+          const key = req.socket.remoteAddress + paymentPaths.start;
+          const count = (limits.get(key)?.minute === minute ? limits.get(key).count : 0) + 1;
+          if (count > 10) return fail(429);
+          limits.set(key, { minute, count });
+          const form = await readForm(req);
+          const card = {
+            holder: (form.holder || "").trim().replace(/\s+/g, " "), number: (form.number || "").replace(/[\s-]/g, ""),
+            month: (form.month || "").trim(), year: (form.year || "").trim(), cvv: (form.cvv || "").trim(),
+          };
+          const ip = trustProxy ? (req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress
+            : req.socket.remoteAddress;
+          const answer = await checkout.start(form.token, form.plan, card, ip.replace(/^::ffff:/, ""));
+          if (answer.status === "redirect") return page(200, answer.html, false);
+          if (answer.status === "invalid" || answer.status === "declined" || answer.status === "unavailable") {
+            const state = checkout.view(form.token);
+            if (state.status === "open") return page(200, payForm(state, { token: form.token, error: answer.status === "invalid" ? "invalid" : "failed" }));
+          }
+          return page(200, resultPage(answer));
+        }
+        // Return from the bank's 3D page. The guest's browser posts these fields.
+        const state = await checkout.complete(url.pathname === paymentPaths.success, await readForm(req));
+        return page(200, resultPage({ ...state, retry: state.status === "failed" ? retry(state) : null }));
+      } catch {
+        return page(502, resultPage({ status: "processing" }));
+      }
     }
     if (url.pathname.startsWith("/api/booking/")) {
       if (req.method !== "POST" || req.headers.origin !== allowed.origin ||
@@ -100,9 +184,24 @@ if (require.main === module) {
   const port = Number(process.env.PORT || 8787);
   const origin = process.env.BOOKING_ORIGIN || "http://127.0.0.1:" + port;
   const live = process.env.BOOKING_MODE === "live";
-  const server = createServer(bookingService(createProvider(config), live), origin);
+  const store = memoryStore();
+  let service = bookingService(createProvider(config), live, store);
+  let checkout = null;
+  const pos = kuveytTurkConfig();
+  if (pos) {
+    // Online payments need live reservations, HTTPS and a ledger file outside the site folder.
+    const file = process.env.PAYMENT_DB && path.resolve(process.env.PAYMENT_DB);
+    if (!live || !file || file.startsWith(root + path.sep)) {
+      throw new Error("Kuveyt Türk payments need BOOKING_MODE=live and PAYMENT_DB outside the website folder.");
+    }
+    const { DatabaseSync } = require("node:sqlite");
+    checkout = kuveytTurkCheckout(new DatabaseSync(file), kuveytTurkClient(pos), origin);
+    service = withPayments(service, store, checkout);
+  }
+  const server = createServer(service, origin, { checkout, trustProxy: process.env.TRUST_PROXY === "1" });
   server.listen(port, "127.0.0.1", () => {
-    console.log(origin + "/#booking — " + (live ? "LIVE bookings" : "Live rates / preview only. No reservations sent."));
+    console.log(origin + "/#booking — " + (live ? "LIVE bookings" : "Live rates / preview only. No reservations sent.") +
+      (checkout ? " Kuveyt Türk payments ON (" + pos.environment + ")." : " Online payments off."));
   });
 }
-module.exports = { createServer };
+module.exports = { createServer, withPayments };

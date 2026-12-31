@@ -1,4 +1,4 @@
-import { bookingLabels, marriageNote } from "./booking-labels.js?v=verified2";
+import { bookingLabels, marriageNote } from "./booking-labels.js?v=payonline1";
 import { bookingDocument, documentMarkup } from "./booking-document.js?v=verified1";
 
 const wa = "https://wa.me/905521510012";
@@ -11,9 +11,12 @@ const notice = `<div class="bk-notice" lang="tr" dir="ltr" role="note"><strong>�
 
 export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker, enterBooking, leaveBooking }) {
   // Only the Supabase browser key belongs here. All hotel credentials stay on the server.
-  const endpoint = production ? "https://dhnstejoddejoyzhfkqi.supabase.co/functions/v1/pelit-web-booking/" : "/api/booking/";
+  // The Node server (needed for Kuveyt Türk payments) marks its pages and serves the API itself.
+  const nodeServer = !!document.querySelector('meta[name="pelit-booking"][content="enabled"]');
+  const supabase = production && !nodeServer;
+  const endpoint = supabase ? "https://dhnstejoddejoyzhfkqi.supabase.co/functions/v1/pelit-web-booking/" : "/api/booking/";
   const headers = { "Content-Type": "application/json" };
-  if (production) headers.apikey = "sb_publishable_SBLolV4sZX8WULS6zYCHzw_uhl2J-nw";
+  if (supabase) headers.apikey = "sb_publishable_SBLolV4sZX8WULS6zYCHzw_uhl2J-nw";
   async function post(action, input, signal) {
     const response = await fetch(endpoint + action, {
       method: "POST", headers, body: JSON.stringify(input), cache: "no-store",
@@ -359,12 +362,15 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       if (!failed) watchRequest(result.ticket, data.reference, { first: guest.first, last: guest.last });
       return;
     }
+    // Optional prepayment on the bank's 3D Secure page. Only a same-site link the server issued.
+    const payUrl = ok && /^\/api\/payments\/pay\?token=[\da-f-]{36}$/.test(data.onlinePayment?.url || "") ? data.onlinePayment.url : "";
+    const payLink = payUrl ? `<a class="bk-cta bk-pay-online" href="${payUrl}">${icon("check")}${b.payOnline}</a>` : "";
     if (ok) {
       // Keep the verified reference visible even if document formatting fails.
       try {
         issued = bookingDocument(data, guest, { b, t, lang, locale, nights, marriageNote });
         if (issued) {
-          const html = documentMarkup(issued, b, t("close"), icon("check"));
+          const html = payLink + documentMarkup(issued, b, t("close"), icon("check"));
           get("#bk-title").textContent = b.document;
           page.classList.add("bk-issued");
           message(html);
@@ -384,7 +390,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       <p>${label(selection.room)} · ${guestCount()} · ${dates()}</p>
       <p>${selection.breakfast ? b.meal : b.none} · ${policy(selection)}</p>
       <p>${b.total} ${money(selection.total)} · ${b.arrivalPay}</p>
-      ${test || ok ? `<button class="bk-cta" data-do="close">${t("close")}</button>` : whatsapp}`);
+      ${payLink}${test || ok ? `<button class="bk-cta" data-do="close">${t("close")}</button>` : whatsapp}`);
     feedback.querySelector("button,a")?.focus({ preventScroll: true });
   }
 

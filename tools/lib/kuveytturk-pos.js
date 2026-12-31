@@ -1,0 +1,113 @@
+"use strict";
+// Kuveyt Türk Sanal POS (KTPay) 3D Secure client for the Node server.
+// Follows the bank's own published module (github.com/KuveytTurk/ktpay-woocommerce):
+// 1. POST the card and order to KTPay/Payment. The bank answers with an HTML page
+//    that sends the guest's browser to the card issuer's 3D Secure screen.
+// 2. The bank posts the guest back to OkUrl or FailUrl with Result_MD and the order IDs.
+// 3. POST KTPay/Provision with Result_MD. ResponseCode "00" means the sale went through.
+// The bank accepts these calls only from server IPs registered in its POS portal
+// (Sanal POS > IP Adresi Tanımlama), so run this from a host with a fixed outbound IP.
+// Never log the request bodies: they hold the card number and the API hash.
+const { createHash, createHmac } = require("node:crypto");
+
+const endpoints = Object.freeze({
+  TEST: Object.freeze({
+    payment: "https://boatest.kuveytturk.com.tr/boa.virtualpos.services/KTPay/Payment",
+    provision: "https://boatest.kuveytturk.com.tr/boa.virtualpos.services/KTPay/Provision",
+  }),
+  PROD: Object.freeze({
+    payment: "https://sanalpos.kuveytturk.com.tr/ServiceGateWay/KTPay/Payment",
+    provision: "https://sanalpos.kuveytturk.com.tr/ServiceGateWay/KTPay/Provision",
+  }),
+});
+
+// Same construction as KTPayConfig::get_hash_data in the bank's module.
+function hashData(text, password) {
+  const hashedPassword = createHash("sha1").update(password, "utf8").digest("base64");
+  return createHmac("sha512", Buffer.from(hashedPassword, "utf8"))
+    .update(text + hashedPassword, "utf8").digest("base64");
+}
+
+// Reads the POS settings from the server environment. Returns null when online
+// payments are not configured, so the routes stay disabled.
+function kuveytTurkConfig(env = process.env) {
+  const { KT_POS_ENV, KT_MERCHANT_ID, KT_CUSTOMER_ID, KT_API_USERNAME, KT_API_PASSWORD } = env;
+  if (!KT_MERCHANT_ID && !KT_CUSTOMER_ID && !KT_API_USERNAME && !KT_API_PASSWORD) return null;
+  if (!/^\d{1,12}$/.test(KT_MERCHANT_ID || "") || !/^\d{1,12}$/.test(KT_CUSTOMER_ID || "") ||
+      !KT_API_USERNAME || !KT_API_PASSWORD || !["TEST", "PROD"].includes(KT_POS_ENV)) {
+    throw new Error("Set KT_POS_ENV (TEST or PROD), KT_MERCHANT_ID, KT_CUSTOMER_ID, KT_API_USERNAME and KT_API_PASSWORD.");
+  }
+  return {
+    environment: KT_POS_ENV, merchantId: KT_MERCHANT_ID, customerId: KT_CUSTOMER_ID,
+    username: KT_API_USERNAME, password: KT_API_PASSWORD,
+  };
+}
+
+const validOrderId = (id) => typeof id === "string" && /^[A-Za-z0-9-]{1,40}$/.test(id);
+const validAmount = (amount) => Number.isSafeInteger(amount) && amount > 0;
+
+function kuveytTurkClient(config, request = fetch) {
+  const urls = endpoints[config?.environment];
+  if (!urls) throw new Error("Unknown Kuveyt Türk environment");
+  const merchantId = Number(config.merchantId);
+  const customerId = Number(config.customerId);
+
+  async function post(url, body) {
+    const response = await request(url, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) throw new Error("Bank HTTP " + response.status);
+    return response.text();
+  }
+
+  // amount is integer kuruş. card = { holder, number, month, year, cvv }.
+  async function startPayment({ merchantOrderId, amount, okUrl, failUrl, ip, card }) {
+    if (!validOrderId(merchantOrderId) || !validAmount(amount)) throw new Error("Invalid order");
+    const value = String(amount);
+    const body = {
+      paymentType: 1, language: 1, merchantOrderId, successUrl: okUrl, failUrl,
+      merchantId, customerId, username: config.username,
+      hashData: hashData(config.merchantId + merchantOrderId + value + okUrl + failUrl + config.username, config.password),
+      amount: value, currency: "0949", installmentCount: 1, cardHolderIp: ip,
+      customer: { ipAddress: ip },
+      card: {
+        cardNumber: card.number, cardHolderName: card.holder,
+        expireMonth: card.month, expireYear: card.year, securityCode: card.cvv,
+      },
+    };
+    const text = (await post(urls.payment, body)).trim();
+    // The module treats a JSON answer as a refusal and anything else as the 3D page.
+    if (text.startsWith("{")) {
+      let data = {};
+      try { data = JSON.parse(text); } catch { /* keep the generic refusal */ }
+      return { status: "declined", code: safeCode(data.ResponseCode), message: safeMessage(data.ResponseMessage) };
+    }
+    if (!/<form[\s>]/i.test(text)) return { status: "declined", code: null, message: null };
+    return { status: "redirect", html: text };
+  }
+
+  async function provision({ merchantOrderId, amount, orderId, md, okUrl, failUrl }) {
+    if (!validOrderId(merchantOrderId) || !validAmount(amount) || !/^\d{1,20}$/.test(orderId || "") ||
+        typeof md !== "string" || !md || md.length > 4096) throw new Error("Invalid provision");
+    const value = String(amount);
+    const body = {
+      language: 1, merchantId: config.merchantId, customerId: config.customerId, username: config.username,
+      hashData: hashData(config.merchantId + merchantOrderId + value + config.username, config.password),
+      amount: value, orderId, merchantOrderId, successUrl: okUrl, failUrl, md,
+    };
+    const data = JSON.parse(await post(urls.provision, body));
+    const sameOrder = data.MerchantOrderId == null || String(data.MerchantOrderId) === merchantOrderId;
+    return {
+      approved: data.ResponseCode === "00" && sameOrder,
+      code: safeCode(data.ResponseCode), message: safeMessage(data.ResponseMessage),
+    };
+  }
+  return { startPayment, provision };
+}
+
+// Bank text is shown to reception only. Keep it short and plain.
+const safeCode = (code) => (typeof code === "string" && /^[\w-]{1,40}$/.test(code) ? code : null);
+const safeMessage = (text) => (typeof text === "string" ? text.replace(/[^\p{L}\p{N} .,:;()'/-]/gu, "").slice(0, 160) : null);
+
+module.exports = { endpoints, hashData, kuveytTurkConfig, kuveytTurkClient };

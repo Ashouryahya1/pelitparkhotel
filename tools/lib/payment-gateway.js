@@ -3,7 +3,7 @@
 // Amounts are integer kuruş. Never accept a transaction amount from the browser.
 const { randomUUID } = require("node:crypto");
 const paths = Object.freeze({
-  start: "/api/payments/start", success: "/api/payments/return/success",
+  pay: "/api/payments/pay", start: "/api/payments/start", success: "/api/payments/return/success",
   failure: "/api/payments/return/failure", webhook: "/api/payments/webhook",
 });
 
@@ -62,4 +62,144 @@ function hostedGateway(db, bank, origin) {
   }
   return { start, webhook };
 }
-module.exports = { paths, splitPayment, hostedGateway };
+// Kuveyt Türk 3D Secure for a confirmed hotel reservation. The guest types the card
+// on our server-rendered page, the server passes it to the bank once and never keeps it.
+// Only the server sets amounts: they come from the verified, repriced stay that
+// produced the reservation. The browser sends a random token and a plan name.
+const OFFER_TTL = 60 * 60000;
+function kuveytTurkCheckout(db, client, origin, now = Date.now) {
+  const base = new URL(origin);
+  if (base.protocol !== "https:" && base.hostname !== "127.0.0.1") throw new Error("HTTPS required");
+  const okUrl = base.origin + paths.success;
+  const failUrl = base.origin + paths.failure;
+  db.exec("CREATE TABLE IF NOT EXISTS kt_offers (token TEXT PRIMARY KEY, reference TEXT UNIQUE NOT NULL, " +
+    "lang TEXT NOT NULL, options TEXT NOT NULL, expires_at INTEGER NOT NULL, " +
+    "created_at TEXT DEFAULT CURRENT_TIMESTAMP);" +
+    "CREATE TABLE IF NOT EXISTS kt_orders (id TEXT PRIMARY KEY, token TEXT NOT NULL, reference TEXT NOT NULL, " +
+    "plan TEXT NOT NULL, amount INTEGER NOT NULL, balance INTEGER NOT NULL, currency TEXT NOT NULL, " +
+    "status TEXT NOT NULL, bank_order_id TEXT, bank_code TEXT, bank_message TEXT, " +
+    "created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);" +
+    "CREATE INDEX IF NOT EXISTS kt_orders_token ON kt_orders (token)");
+  const findOffer = db.prepare("SELECT * FROM kt_offers WHERE token=?");
+  const findOrder = db.prepare("SELECT * FROM kt_orders WHERE id=?");
+  const settled = db.prepare("SELECT * FROM kt_orders WHERE token=? AND status IN ('captured','provisioning','unknown') LIMIT 1");
+  const setStatus = db.prepare("UPDATE kt_orders SET status=?, bank_order_id=COALESCE(?, bank_order_id), " +
+    "bank_code=?, bank_message=?, updated_at=CURRENT_TIMESTAMP WHERE id=?");
+
+  // Called once a reservation is verified. Repeats return the same token.
+  function offer(reference, lang, options) {
+    if (!/^[1-9]\d{0,14}$/.test(reference) || !Array.isArray(options) || !options.length) return null;
+    const plans = options.filter((o) => ["first_night", "full"].includes(o.plan) &&
+      o.currency === "TRY" && Number.isSafeInteger(o.now) && o.now > 0);
+    if (!plans.length) return null;
+    db.prepare("INSERT OR IGNORE INTO kt_offers(token,reference,lang,options,expires_at) VALUES(?,?,?,?,?)")
+      .run(randomUUID(), reference, lang, JSON.stringify(plans), now() + OFFER_TTL);
+    return db.prepare("SELECT token FROM kt_offers WHERE reference=?").get(reference).token;
+  }
+
+  function view(token) {
+    const row = typeof token === "string" && /^[\da-f-]{36}$/.test(token) ? findOffer.get(token) : null;
+    if (!row) return { status: "missing" };
+    const paid = settled.get(token);
+    const result = { reference: row.reference, lang: row.lang, options: JSON.parse(row.options) };
+    if (paid) return { ...result, status: paid.status === "captured" ? "paid" : "processing", order: paid };
+    if (row.expires_at < now()) return { ...result, status: "expired" };
+    return { ...result, status: "open" };
+  }
+
+  // Returns the bank's 3D page, or a refusal. card is checked by validCard first.
+  async function start(token, plan, card, ip) {
+    const state = view(token);
+    if (state.status !== "open") return { status: state.status, lang: state.lang, reference: state.reference };
+    const option = state.options.find((o) => o.plan === plan);
+    if (!option || !validCard(card)) return { status: "invalid", lang: state.lang, reference: state.reference };
+    const attempt = db.prepare("SELECT count(*) AS n FROM kt_orders WHERE token=?").get(token).n + 1;
+    if (attempt > 5) return { status: "limit", lang: state.lang, reference: state.reference };
+    const id = "PP" + state.reference + "-" + attempt;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      // An abandoned 3D page can never be provisioned after a newer attempt starts.
+      db.prepare("UPDATE kt_orders SET status='superseded', updated_at=CURRENT_TIMESTAMP WHERE token=? AND status='pending'").run(token);
+      db.prepare("INSERT INTO kt_orders(id,token,reference,plan,amount,balance,currency,status) VALUES(?,?,?,?,?,?,?,'pending')")
+        .run(id, token, state.reference, plan, option.now, option.atHotel, option.currency);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    let answer;
+    try {
+      answer = await client.startPayment({ merchantOrderId: id, amount: option.now, okUrl, failUrl, ip, card });
+    } catch {
+      // No money moves before provision, so a lost answer is a plain failure.
+      setStatus.run("failed", null, null, "no bank answer", id);
+      return { status: "unavailable", lang: state.lang, reference: state.reference };
+    }
+    if (answer.status !== "redirect") {
+      setStatus.run("failed", null, answer.code, answer.message, id);
+      return { status: "declined", lang: state.lang, reference: state.reference };
+    }
+    return { status: "redirect", html: answer.html };
+  }
+
+  // The bank posts the guest back here. Nothing in these fields is trusted on its own:
+  // the sale happens only when our signed provision call for the stored amount is approved.
+  async function complete(success, fields) {
+    const id = fields.Result_MerchantOrderId ?? fields.MerchantOrderId;
+    const order = typeof id === "string" && /^PP\d{1,15}-\d$/.test(id) ? findOrder.get(id) : null;
+    if (!order) return { status: "missing" };
+    const offerRow = findOffer.get(order.token);
+    const reply = (status) => ({ status, lang: offerRow.lang, reference: order.reference, order: findOrder.get(id) });
+    if (!success) {
+      db.prepare("UPDATE kt_orders SET status='failed', bank_code=?, bank_message=?, updated_at=CURRENT_TIMESTAMP " +
+        "WHERE id=? AND status='pending'").run(null, safeText(fields.ResponseMessage), id);
+      return reply(findOrder.get(id).status === "captured" ? "paid" : "failed");
+    }
+    const claimed = db.prepare("UPDATE kt_orders SET status='provisioning', updated_at=CURRENT_TIMESTAMP " +
+      "WHERE id=? AND status='pending'").run(id).changes;
+    if (!claimed) {
+      const current = findOrder.get(id).status;
+      return reply(current === "captured" ? "paid" : current === "failed" || current === "superseded" ? "failed" : "processing");
+    }
+    let result;
+    try {
+      result = await client.provision({
+        merchantOrderId: id, amount: order.amount, orderId: String(fields.Result_OrderId ?? ""),
+        md: fields.Result_MD, okUrl, failUrl,
+      });
+    } catch {
+      // The bank may or may not have taken the money. Reception checks the POS portal.
+      setStatus.run("unknown", null, null, "provision answer missing", id);
+      return reply("processing");
+    }
+    setStatus.run(result.approved ? "captured" : "failed", result.approved ? String(fields.Result_OrderId) : null,
+      result.code, result.message, id);
+    return reply(result.approved ? "paid" : "failed");
+  }
+  return { offer, view, start, complete };
+}
+
+const safeText = (text) => (typeof text === "string" ? text.replace(/[^\p{L}\p{N} .,:;()'/-]/gu, "").slice(0, 160) : null);
+
+function luhn(digits) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+// Checks shape only. The bank decides whether the card is good.
+function validCard(card, today = new Date()) {
+  if (!card || typeof card.number !== "string" || !/^\d{12,19}$/.test(card.number) || !luhn(card.number)) return false;
+  if (typeof card.holder !== "string" || !/^[\p{L} .'-]{2,45}$/u.test(card.holder.trim())) return false;
+  if (!/^(0[1-9]|1[0-2])$/.test(card.month || "") || !/^\d{2}$/.test(card.year || "")) return false;
+  if (!/^\d{3,4}$/.test(card.cvv || "")) return false;
+  const year = 2000 + Number(card.year), month = Number(card.month);
+  const current = today.getUTCFullYear() * 12 + today.getUTCMonth() + 1;
+  return year * 12 + month >= current && year <= today.getUTCFullYear() + 20;
+}
+
+module.exports = { paths, splitPayment, hostedGateway, kuveytTurkCheckout, validCard };

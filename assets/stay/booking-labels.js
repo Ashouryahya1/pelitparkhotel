@@ -1,5 +1,6 @@
 // Same language order as labels.js. Loaded only when a guest opens booking.
 const strings = {
+  payOnline: "Şimdi çevrim içi öde|Pay online now|ادفع أونلاين الآن|ახლავე გადაიხადეთ ონლაინ|Оплатить онлайн сейчас|İndi onlayn ödə|اکنون آنلاین پرداخت کنید|Jetzt online bezahlen",
   choose: "Odanızı seçin|Choose your room|اختر غرفتك|აირჩიეთ ნომერი|Выберите номер|Otağınızı seçin|اتاقتان را انتخاب کنید|Zimmer wählen",
   economy: "Ekonomik Oda|Economy Double|غرفة اقتصادية|ეკონომ ნომერი|Эконом|Ekonom otaq|اتاق اقتصادی|Economy Doppelzimmer",
   family: "Aile Süiti|Family Suite|جناح عائلي|საოჯახო ლუქსი|Семейный люкс|Ailə suiti|سوئیت خانوادگی|Familiensuite",
