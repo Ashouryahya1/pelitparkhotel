@@ -121,7 +121,6 @@ ${topic?`<meta property="article:published_time" content="${catalog.publishedAt}
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png" /><link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" /><link rel="manifest" href="/assets/site.webmanifest" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.0.0/fonts/remixicon.css" /><link rel="stylesheet" href="${asset("styles.css")}" /><link rel="stylesheet" href="${asset("assets/css/guides.css")}" />
 <script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@graph":graph}).replace(/</g,"\\u003c")}</script>
-<script async src="https://www.googletagmanager.com/gtag/js?id=AW-18172085628"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag("js",new Date());gtag("config","AW-18172085628");</script>
 </head><body class="guide-page">
 ${header(lang,id)}<main id="main-content">${content}</main>${footers[lang]}
 <script src="/main.js"></script><script src="/language.js"></script><script src="/assets/js/booking-events.js"></script>

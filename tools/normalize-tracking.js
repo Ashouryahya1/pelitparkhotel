@@ -1,12 +1,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { applyLinker } = require("./apply-linker");
 
 const ROOT = path.resolve(__dirname, "..");
 const SHARED_SCRIPT = '<script src="/assets/js/booking-events.js"></script>';
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if ([".git", "node_modules", ".codex-tmp"].includes(entry.name)) return [];
+    if ([".git", "node_modules", ".codex-tmp", "outputs", "sales"].includes(entry.name)) return [];
     const target = path.join(dir, entry.name);
     return entry.isDirectory() ? walk(target) : [target];
   });
@@ -24,8 +25,10 @@ for (const file of walk(ROOT).filter((item) => item.endsWith(".html"))) {
         /(?:data-booking-event|whatsappLink|whatsapp_click)/.test(block)) return "";
     return block;
   });
-  html = html.replace(/\s*<script\s+src=["']\/assets\/js\/booking-events\.js(?:\?[^"']*)?["']\s*><\/script>/gi, "");
-  html = html.replace(/\s*<\/body>/i, `\n    ${SHARED_SCRIPT}\n  </body>`);
+  if (!html.includes("/assets/js/booking-events.js")) {
+    html = html.replace(/\s*<\/body>/i, `\n    ${SHARED_SCRIPT}\n  </body>`);
+  }
+  html = applyLinker(html);
 
   if (html !== original) {
     fs.writeFileSync(file, html);

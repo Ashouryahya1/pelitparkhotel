@@ -88,12 +88,13 @@ for(const lang of ["ru","az","fa"]){
     const sent=[];
     const link={href:"https://pelit-park.rezervasyonal.com/",getAttribute:()=>null};
     const context={
-      URL, location:{hostname:"localhost"},
-      document:{readyState:"complete",documentElement:{lang:declared},addEventListener:(event,handler)=>{if(event==="click")click=handler;}},
-      window:{location:{pathname:`/${lang}/room-types/`,href:`https://pelitparkhotel.com/${lang}/room-types/`},gtag:(...args)=>sent.push(args)}
+      URL, location:{hostname:"pelitparkhotel.com"},
+      document:{readyState:"complete",documentElement:{lang:declared},createElement:()=>({}),head:{append:()=>{}},addEventListener:(event,handler)=>{if(event==="click")click=handler;}},
+      window:{PPPrivacy:{read:()=>({ads:true,analytics:false})},addEventListener:()=>{},location:{pathname:`/${lang}/room-types/`,href:`https://pelitparkhotel.com/${lang}/room-types/`},gtag:(...args)=>sent.push(args)}
     };
     vm.runInNewContext(tracking,context);
-    click({target:{closest:()=>link}});
+    sent.length=0;
+    click({isTrusted:true,target:{closest:()=>link}});
     assert.equal(sent[0][2].page_language,lang);
     assert.equal(sent[0][2].booking_confirmed,false);
   }

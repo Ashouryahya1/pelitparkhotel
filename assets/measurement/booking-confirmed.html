@@ -4,17 +4,31 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Booking measurement</title>
+<script data-read-only src="/assets/js/privacy.js?v=a6db106d20c7"></script>
 <script>
 (function(){
   "use strict";
   const engine="https://pelit-park.rezervasyonal.com";
   if(parent===window||location.origin!=="https://pelitparkhotel.com")return;
+  function allowed(){
+    const choice=window.PPPrivacy?.read();
+    return choice?.analytics===true && choice.ads===true;
+  }
+  // Third-party storage may be partitioned. No readable consent means no tracking.
+  if(!allowed())return;
+  let running=false;
+  window.addEventListener("pp:privacy",function(){
+    if(allowed())return;
+    window.removeEventListener("message",receive);
+    if(running){window.disableYaCounter115053960=true;location.reload();}
+  });
   function receive(event){
-    if(event.origin!==engine||event.source!==parent)return;
+    if(event.origin!==engine||event.source!==parent||!allowed())return;
     const data=event.data;
     if(!data||data.kind!=="pp:confirmed"||!/^[0-9]{6,40}$/.test(data.click))return;
     if(!Number.isFinite(data.amount)||data.amount<=0||!/^(TRY|USD|EUR|GBP|SAR)$/.test(data.currency))return;
     window.removeEventListener("message",receive);
+    running=true;
     const counter=115053960;
     const ym=window.ym=function(){(ym.a=ym.a||[]).push(arguments)};
     ym.l=Date.now();
@@ -23,7 +37,7 @@
     ym(counter,"init",{url:url.href,referrer:"",clickmap:false,trackLinks:false,webvisor:false,
       ecommerce:false,sendTitle:false,accurateTrackBounce:false});
     ym(counter,"reachGoal","booking_confirmed",{order_price:data.amount,currency:data.currency},function(){
-      parent.postMessage("pp:sent",engine);
+      if(allowed())parent.postMessage("pp:sent",engine);
     });
     const tag=document.createElement("script");
     tag.async=true;tag.src="https://mc.yandex.ru/metrika/tag.js?id="+counter;

@@ -82,7 +82,6 @@ function html(lang, page) {
   const rtl = lang === "ar" ? '<link rel="stylesheet" href="/assets/css/rtl.css" />' : "";
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${page.dir}"><head>
-  <!-- Google tag (gtag.js) --><script async src="https://www.googletagmanager.com/gtag/js?id=AW-18172085628"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag("js",new Date());gtag("config","AW-18172085628");</script>
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="${e(page.desc)}" /><meta name="robots" content="index,follow" /><link rel="canonical" href="${canonical}" />
   ${alternatives}

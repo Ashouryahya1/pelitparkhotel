@@ -1,0 +1,76 @@
+#pp-privacy {
+  --pp-base: calc(12px + env(safe-area-inset-bottom));
+  position:fixed; z-index:10990; inset-inline-start:14px; bottom:var(--pp-base);
+  width:min(420px,calc(100% - 28px)); max-height:calc(100vh - var(--pp-base) - 20px);
+  max-height:calc(100dvh - var(--pp-base) - 20px); overflow:auto; overscroll-behavior:contain;
+  box-sizing:border-box; padding:14px 18px 18px; border:1px solid #ccd8d2; border-radius:18px;
+  background:#fffefa; color:#102833; box-shadow:0 8px 36px #10283332;
+  font:400 14px/1.45 DM,Arabic,system-ui,sans-serif; text-align:start; overflow-wrap:anywhere;
+}
+body[data-stay] #pp-privacy {--pp-base:calc(88px + env(safe-area-inset-bottom))}
+#pp-privacy[hidden], #pp-privacy [hidden], iframe[data-pp-map][hidden] {display:none!important}
+#pp-privacy .pp-privacy-heading {display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:17px}
+#pp-privacy strong {font-weight:700; color:inherit}
+#pp-privacy p {margin:2px 0 9px; font:inherit; color:inherit; text-align:start; letter-spacing:normal}
+#pp-privacy a, #pp-privacy-settings, [data-pp-preferences] {
+  display:inline; text-decoration:underline; text-underline-offset:3px;
+  font:inherit; color:#125747; cursor:pointer; text-transform:none;
+}
+#pp-privacy-settings, [data-pp-preferences] {background:transparent; border:0; padding:9px 0; font-weight:700}
+#pp-privacy-settings {display:block; margin:auto; font:400 14px/1.6 DM,Arabic,system-ui,sans-serif; color:#fff}
+#pp-privacy .pp-privacy-actions {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin-top:13px}
+#pp-privacy button, .pp-load-map button {
+  padding:8px 6px; border:1px solid #83a59c; color:#104f42; background:#eff6f2;
+  border-radius:12px; min-height:44px; font:inherit; font-weight:700;
+  cursor:pointer; text-transform:none; letter-spacing:normal; text-align:center; white-space:normal;
+}
+#pp-privacy .pp-privacy-close {border:0; border-radius:50%; background:transparent; font:24px/1 Arial,sans-serif; min-width:40px; min-height:40px; margin-inline-end:-8px}
+#pp-privacy button:hover, .pp-load-map button:hover {background:#dfece6}
+#pp-privacy :focus-visible, #pp-privacy-settings:focus-visible, [data-pp-preferences]:focus-visible, .pp-load-map button:focus-visible {outline:3px solid #ba802d; outline-offset:2px}
+#pp-privacy:has(.pp-privacy-save:not([hidden])) .pp-privacy-actions {grid-template-columns:1fr 1fr}
+#pp-privacy .pp-privacy-save {grid-column:1/-1}
+#pp-privacy label {display:flex; align-items:center; gap:12px; padding:11px 0; border-top:1px solid #d2dbd6; cursor:pointer; font:inherit; color:inherit}
+#pp-privacy label span {display:block}
+#pp-privacy input {appearance:auto; position:static; opacity:1; width:21px; height:21px; margin:0; flex-shrink:0; accent-color:#125747; cursor:pointer}
+.pp-load-map {display:grid; justify-items:center; place-content:center; padding:24px; gap:12px; border-radius:14px; color:#102833; background:#eff6f2; text-align:center}
+.pp-load-map button {padding-inline:20px}
+/* Keep the price search usable even if the visitor never answers the notice. */
+#pp-hero:has(> #pp-privacy:not([hidden])) {
+  display:flex; flex-direction:column; align-items:center; gap:14px;
+  min-height:100vh; min-height:100svh; height:auto; max-height:none;
+  padding-block:calc(var(--bar) + 10px) max(13px, env(safe-area-inset-bottom));
+}
+#pp-hero:has(> #pp-privacy:not([hidden])) > :is(.story,.reserve,.foot-controls) {
+  position:relative; inset:auto; transform:none; flex:none;
+}
+#pp-hero:has(> #pp-privacy:not([hidden])) .story {margin-block:auto}
+#pp-hero:has(> #pp-privacy:not([hidden])) .film {margin-top:12px}
+#pp-hero:has(> #pp-privacy:not([hidden])) .foot-controls {width:calc(100% - var(--gutter) * 2)}
+#pp-hero > #pp-privacy {
+  position:relative; inset:auto; flex:none; max-height:none; width:min(1060px,94%);
+  padding:10px 16px 12px; background:#fffefa; font-size:13px;
+}
+@media (min-width:900px) {
+  #pp-hero > #pp-privacy {display:grid; grid-template-columns:1fr minmax(345px,37%); align-items:center; column-gap:18px}
+  #pp-hero > #pp-privacy .pp-privacy-heading {grid-column:1/-1; line-height:1.2}
+  #pp-hero > #pp-privacy p {grid-column:1; margin:0 0 4px}
+  #pp-hero > #pp-privacy .pp-privacy-actions {grid-column:2; grid-row:2/4; margin:0}
+}
+@media (max-width:899px) {
+  #pp-hero:has(> #pp-privacy:not([hidden])) {gap:10px; padding-top:var(--bar)}
+  #pp-hero > #pp-privacy {max-width:560px; padding:5px 12px 10px; line-height:1.35}
+  #pp-hero > #pp-privacy p {margin:0 0 5px}
+  #pp-hero > #pp-privacy .pp-privacy-actions {margin-top:9px}
+}
+@media (max-height:740px) {
+  #pp-hero:has(> #pp-privacy:not([hidden])) .story {gap:0}
+  #pp-hero:has(> #pp-privacy:not([hidden])) .pp-title {font-size:clamp(2.4rem,10vw,5rem)}
+  #pp-hero:has(> #pp-privacy:not([hidden])) .film {margin-top:6px}
+}
+@media (max-width:480px) {
+  #pp-privacy {inset-inline-start:9px; width:calc(100% - 18px); padding:8px 12px 12px; font-size:13px}
+  #pp-privacy .pp-privacy-actions {gap:5px}
+}
+@media print {
+  #pp-privacy, #pp-privacy-settings, [data-pp-preferences], .pp-load-map {display:none!important}
+}

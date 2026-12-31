@@ -121,13 +121,12 @@ function html(d,key) {
   <link rel="stylesheet" href="${asset("styles.css")}" /><link rel="stylesheet" href="${asset("assets/css/georgian-landing.css")}" />${key==="reviews"?`<link rel="stylesheet" href="${asset("assets/css/reviews.css")}" />`:""}
   <link rel="stylesheet" href="${asset("assets/css/international-pages.css")}" /><link rel="preload" as="image" href="/assets/room-1.webp" />
   <script type="application/ld+json">${JSON.stringify(schema).replace(/</g,"\\u003c")}</script>
-  <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18172085628"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag("js",new Date());gtag("config","AW-18172085628");</script>
-</head><body class="international-page georgian-page${key==="home"?"":" georgian-content-page"}${key==="reviews"?" guest-reviews-page":""}">
+  </head><body class="international-page georgian-page${key==="home"?"":" georgian-content-page"}${key==="reviews"?" guest-reviews-page":""}">
   ${header(d,key)}<main>${content}
     <section class="georgian-final-cta"><h2 class="section__header">${e(d.labels.checkRooms)}</h2>${actions(d)}</section>
   </main>${footer(d)}
   <div class="georgian-mobile-bar" role="navigation" aria-label="${e(d.labels.quickBooking)}">${external(facts.booking.whatsappUrl,"WhatsApp","georgian-mobile-bar__button georgian-mobile-bar__button--primary","whatsapp_click")}${external(facts.booking.engineUrl,d.labels.book,"georgian-mobile-bar__button","booking_click")}</div>
-  <script src="/main.js"></script><script src="/language.js"></script><script src="/assets/js/booking-events.js"></script>
+  <script src="/main.js"></script><script src="/language.js"></script><script${key==="home" || (d.language==="ru" && (key==="rooms" || d.locations[key])) ? " data-pp-linker" : ""} src="/assets/js/booking-events.js"></script>
 </body></html>
 `;
 }

@@ -137,8 +137,13 @@ for (const file of htmlFiles) {
       errors.push(`${rel}: booking measurement must remain isolated`);
     }
   } else if (/https:\/\/(?:wa\.me|api\.whatsapp\.com|pelit-park\.rezervasyonal\.com)/i.test(page.html)) {
-    const trackingScripts = page.html.match(/<script\s+src=["']\/assets\/js\/booking-events\.js(?:\?[^"']*)?["']\s*><\/script>/gi) || [];
+    const trackingScripts = page.html.match(/<script\s+(?:data-pp-linker\s+)?src=["']\/assets\/js\/booking-events\.js(?:\?[^"']*)?["']\s*><\/script>/gi) || [];
     if (trackingScripts.length !== 1) errors.push(`${rel}: expected exactly one shared booking-events script`);
+    const controls = page.html.indexOf("/assets/js/privacy.js");
+    if (controls < 0 || controls > page.html.indexOf("/assets/js/booking-events.js") || !page.html.includes("/assets/stay/privacy.css") ||
+        /googletagmanager\.com|mc\.yandex\.|\bgtag\(|<iframe[^>]*\ssrc=["']https?:/i.test(page.html)) {
+      errors.push(`${rel}: optional tags or maps must not load before a privacy choice`);
+    }
     if (/function\s+gtag_report_conversion\s*\(/.test(page.html)) errors.push(`${rel}: legacy conversion callback must be removed`);
     if (/document\.addEventListener\s*\(\s*["']click["'][\s\S]{0,1200}(?:market:\s*["']georgia|booking_intent:\s*["']same_day)/.test(page.html)) {
       errors.push(`${rel}: legacy page-specific click tracking must be removed`);

@@ -278,25 +278,29 @@ for (const lang of ["tr", "ar", "en"]) {
   let listener;
   vm.runInNewContext(read("assets/js/booking-events.js"), {
     URL,
-    location: { hostname: "localhost" },
+    location: { hostname: "pelitparkhotel.com" },
     document: {
       readyState: "complete",
       documentElement: { lang: "tr" },
+      createElement: () => ({}), head: {append: () => {}},
       addEventListener: (type, fn) => {
         if (type === "click") listener = fn;
       },
     },
     window: {
       location: { pathname: "/", href: "https://pelitparkhotel.com/" },
+      PPPrivacy: {read: () => ({ads:true, analytics:false})},
+      addEventListener: () => {},
       gtag: (...args) => calls.push(args),
     },
   });
+  calls.length = 0; // Only count clicks after the consented tag's initialization.
   for (const value of ["arrival_guide", "airport_page", "price_guide", "arbitrary"]) {
     const a = {
       href: booking.engineUrl + "?Adult=3&Checkin=2030-01-01",
       getAttribute: (key) => (key === "data-surface" ? value : null),
     };
-    listener({ target: { closest: () => a } });
+    listener({ isTrusted:true, target: { closest: () => a } });
     const [kind, name, params] = calls.at(-1);
     assert.equal(kind, "event");
     assert.equal(name, "booking_click");
