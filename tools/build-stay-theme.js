@@ -137,6 +137,21 @@ function portrait(route) {
   return "city";
 }
 
+function bookingInformation(html, lang, d) {
+  const source = html.replace(/<!-- PP:info -->[\s\S]*?<!-- \/PP:info -->/g, "");
+  const footer = source.lastIndexOf("<footer");
+  const end = source.lastIndexOf("</footer>");
+  if (footer < 0 || end < footer) throw Error("Missing footer for booking information");
+  const bar = source.indexOf('<div class="footer__bar"', footer);
+  const at = bar > footer && bar < end ? bar : end;
+  const items = [["rezervasyon", d.bookingInfo], ["iptal", d.cancellationInfo],
+    ["gizlilik", d.privacyInfo], ["iletisim", d.companyInfo]];
+  const links = items.map(([section, label]) =>
+    `<a href="/rezervasyon-bilgileri.html#${section}" hreflang="tr">${label}${lang === "tr" ? "" : " (TR)"}</a>`
+  ).join("");
+  return source.slice(0, at) + pp("info", `<div class="pp-info">${links}</div>`) + source.slice(at);
+}
+
 let count = 0,
   homes = 0;
 for (const file of files(ROOT)) {
@@ -232,7 +247,7 @@ for (const file of files(ROOT)) {
     );
   // Avoid new empty lines when the sources are the previous build's pages.
   html = html.replace(/[ \t]+(?=\r?\n)/g, "").replace(/(\r?\n){3,}/g, "$1$1");
-  fs.writeFileSync(file, html);
+  fs.writeFileSync(file, bookingInformation(html, lang, d));
   count++;
 }
 console.log("Applied Pelit Park’s shared design to " + count + " pages including " + homes + " homepages.");

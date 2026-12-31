@@ -1034,3 +1034,17 @@ body:not(.pp-ready) .pp-ratebox .pp-assurance{display:none}
  .pp-shell .story .pp-benefits+.film{margin-top:11px}
 }
 @media(prefers-reduced-motion:reduce){body[data-stay] .pp-context a,body[data-stay] .pp-ratebox .pp-rate-action{transition:none}}
+
+/* Links to the hotel's Turkish reservation information. */
+body[data-stay] footer .pp-info {
+  position:relative;display:flex;justify-content:center;flex-wrap:wrap;gap:4px 26px;
+  padding:14px 5%;border-top:1px solid #ffffff26
+}
+body[data-stay] footer .pp-info a,.pp-shell #guestsBody .pp-info-link,#pp-booking .pp-info-link {
+  display:inline-block;font:400 15px/1.5 DM,Arabic,Kartuli,Arial,sans-serif;
+  text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;padding-block:6px;color:#135749
+}
+body[data-stay] footer .pp-info a{color:#f4e9d4;padding-block:10px}
+#pp-booking .pp-info-links{display:flex;gap:0 16px;flex-wrap:wrap;margin-top:6px}
+body[data-stay] .pp-info a:focus-visible,body[data-stay] .pp-info-link:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+@media(max-width:540px){body[data-stay] footer .pp-info{flex-direction:column;align-items:flex-start}}

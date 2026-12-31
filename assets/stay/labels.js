@@ -2,6 +2,10 @@
 (function (global) {
   const codes = ["tr", "en", "ar", "ka", "ru", "az", "fa", "de"];
   const labels = {
+    bookingInfo: "Rezervasyon ve ödeme|Booking and payment|الحجز والدفع|ჯავშანი და გადახდა|Бронирование и оплата|Rezervasiya və ödəniş|رزرو و پرداخت|Buchung und Zahlung",
+    cancellationInfo: "İptal ve iade|Cancellation and refunds|الإلغاء والاسترداد|გაუქმება და თანხის დაბრუნება|Отмена и возврат|Ləğv və geri ödəniş|لغو و بازپرداخت|Stornierung und Erstattung",
+    privacyInfo: "Rezervasyon verileri ve gizlilik|Booking data and privacy|بيانات الحجز والخصوصية|ჯავშნის მონაცემები და კონფიდენციალურობა|Данные бронирования и конфиденциальность|Rezervasiya məlumatları və məxfilik|اطلاعات رزرو و حریم خصوصی|Buchungsdaten und Datenschutz",
+    companyInfo: "İşletme ve iletişim|Company and contact|الشركة والتواصل|კომპანია და კონტაქტი|Компания и контакты|Şirkət və əlaqə|شرکت و تماس|Unternehmen und Kontakt",
     rooms: "Odalar|Rooms|الغرف|ნომრები|Номера|Otaqlar|اتاق‌ها|Zimmer",
     gallery: "Galeri|Gallery|الصور|გალერეა|Галерея|Qalereya|گالری|Galerie",
     location: "Konum|Location|الموقع|მდებარეობა|Как добраться|Ünvan|موقعیت|Lage",

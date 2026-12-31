@@ -102,6 +102,12 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   const flow = get(".bk-flow");
   const feedback = get(".bk-feedback");
   form.addEventListener("input", () => { get(".bk-error").hidden = true; });
+  // Keep the selection and unsent fields in this tab when reading the information page.
+  const infoLink = (section, key) =>
+    `<a class="pp-info-link" href="/rezervasyon-bilgileri.html#${section}" hreflang="tr" target="_blank" rel="noopener noreferrer">${t(key)}${lang === "tr" ? "" : " (TR)"}</a>`;
+  form.insertAdjacentHTML("afterbegin", infoLink("gizlilik", "privacyInfo"));
+  get(".bk-pay button").insertAdjacentHTML("beforebegin",
+    `<div class="pp-info-links">${infoLink("rezervasyon", "bookingInfo")}${infoLink("iptal", "cancellationInfo")}</div>`);
   // A restored search may have ages only. Birth dates never go into browser storage.
   const needsBirthdays = () => hasRates && stay.child > stay.childBirthdays.length;
   function updateDates() {

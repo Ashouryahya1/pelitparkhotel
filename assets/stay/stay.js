@@ -531,6 +531,7 @@
       '<div class="bod" id="guestsBody">' +
       stepper("adult", 1) +
       stepper("child", 0) +
+      (draft.child ? `<a class="pp-info-link" href="/rezervasyon-bilgileri.html#gizlilik" hreflang="tr" target="_blank" rel="noopener noreferrer">${t("privacyInfo")}${lang === "tr" ? "" : " (TR)"}</a>` : "") +
       ages +
       '<button class="dark" data-do="apply" ' +
       (validStay(draft) ? "" : "disabled") +
