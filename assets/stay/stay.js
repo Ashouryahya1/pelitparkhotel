@@ -236,8 +236,13 @@
     dest.search = new URLSearchParams(params);
     return dest.toString();
   }
+  const bookingHome = lang === "tr" ? "/" : "/" + lang + "/";
+  const bookingPath = bookingHome + "booking/";
+  const isBooking = () => location.pathname === bookingPath;
+  const directEntry = document.body.dataset?.bookingEntry !== undefined;
   const searchLinks = [...document.links].filter(
-    (a) => a.hostname === "pelit-park.rezervasyonal.com" && a.pathname === "/" && !a.search && !a.hash,
+    (a) => (a.hostname === "pelit-park.rezervasyonal.com" && a.pathname === "/" && !a.search && !a.hash && !("hosted" in (a.dataset || {}))) ||
+      (a.origin === location.origin && a.pathname === bookingPath && a.hasAttribute("data-direct")),
   );
   const bookingAssets = document.currentScript?.dataset;
   const production = ["https://pelitparkhotel.com", "https://www.pelitparkhotel.com"].includes(location.origin);
@@ -245,8 +250,21 @@
   const useBooking = bookingAssets?.bookingJs && (hasRates || lang === "tr");
   const collectBirthdays = useBooking && hasRates;
   let bookingPage, bookingLoad, preference;
+  // Each route also has a real index.html for reloads, shared links and new tabs.
+  // Keep the user's originating page in history, never guest details in the URL.
+  function enterBooking() {
+    if (!isBooking()) history.pushState({ booking: true }, "", bookingPath);
+  }
+  function leaveBooking() {
+    if (!isBooking()) return;
+    if (history.state?.booking) history.back();
+    else if (history.state?.bookingReturn && !directEntry) {
+      history.replaceState(null, "", history.state.bookingReturn);
+    }
+    else location.replace(bookingHome);
+  }
   function openBooking() {
-    if (!bookingAssets?.bookingJs || location.hash !== "#booking") return;
+    if (!bookingAssets?.bookingJs || !isBooking()) return;
     closeMenus();
     if (!bookingLoad) {
       const style = document.createElement("link");
@@ -260,14 +278,16 @@
       bookingLoad = Promise.all([import(bookingAssets.bookingJs), loaded]);
     }
     bookingLoad.then(([module]) => {
-      if (location.hash !== "#booking") return;
+      if (!isBooking()) return;
       bookingPage ??= module.bookingPage({
         stay, lang, t, locale: locale(), icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker,
+        enterBooking, leaveBooking,
       });
       bookingPage.open(preference);
       preference = undefined;
     }).catch(() => {
-      if (location.hash === "#booking") location.replace(bookingUrl(stay));
+      // Keep the hosted fallback an explicit choice even on a failed asset load.
+      if (isBooking() && !directEntry) location.replace(bookingPath);
     });
   }
   function setupBooking() {
@@ -283,16 +303,29 @@
           if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           if (key) preference = { room: key === "family-suite" ? "family" : key };
-          history.pushState({ booking: true }, "", "#booking");
+          enterBooking();
           openBooking();
         });
       }
     }
-    addEventListener("hashchange", () => {
-      if (location.hash === "#booking") openBooking();
-      else bookingPage?.close();
-    });
-    openBooking();
+    function routeBooking() {
+      // Upgrade old bookmarks in place, without adding a second Back step.
+      if (location.hash === "#booking" && !isBooking()) {
+        history.replaceState({ bookingReturn: location.pathname + location.search }, "", bookingPath);
+      } else if (location.pathname === bookingPath + "index.html" || (isBooking() && location.hash === "#booking")) {
+        history.replaceState(history.state, "", bookingPath + location.search);
+      }
+      if (isBooking()) openBooking();
+      else {
+        bookingPage?.close();
+        // A reload after pushState can leave the static booking document in
+        // both history entries. Restore the actual source document on Back.
+        if (directEntry && !isBooking()) location.reload();
+      }
+    }
+    addEventListener("popstate", routeBooking);
+    addEventListener("hashchange", routeBooking);
+    routeBooking();
   }
   function sync() {
     const compact = innerWidth < 1010;
@@ -325,7 +358,7 @@
       el.parentElement.closest("button").setAttribute("aria-label", t("dates") + " " + from + " – " + to);
     }
     for (const el of $$("[data-rate-people]")) el.textContent = people(stay.adult + stay.child);
-    const url = useBooking ? "#booking" : bookingUrl(stay);
+    const url = useBooking ? bookingPath : bookingUrl(stay);
     for (const anchor of searchLinks) anchor.href = url;
   }
   function updateStay() {

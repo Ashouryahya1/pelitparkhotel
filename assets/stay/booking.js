@@ -9,7 +9,7 @@ const pictures = {
 const sizes = { economy: 15, standard: 20, deluxe: 35, twin: 40, family: 60 };
 const notice = `<div class="bk-notice" lang="tr" dir="ltr" role="note"><strong>Önemli bilgi</strong> ${marriageNote}</div>`;
 
-export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker }) {
+export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker, enterBooking, leaveBooking }) {
   // Only the Supabase browser key belongs here. All hotel credentials stay on the server.
   const endpoint = production ? "https://dhnstejoddejoyzhfkqi.supabase.co/functions/v1/pelit-web-booking/" : "/api/booking/";
   const headers = { "Content-Type": "application/json" };
@@ -107,7 +107,10 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     `<a class="pp-info-link" href="/rezervasyon-bilgileri.html#${section}" hreflang="tr" target="_blank" rel="noopener noreferrer">${t(key)}${lang === "tr" ? "" : " (TR)"}</a>`;
   form.insertAdjacentHTML("afterbegin", infoLink("gizlilik", "privacyInfo"));
   get(".bk-pay button").insertAdjacentHTML("beforebegin",
-    `<div class="pp-info-links">${infoLink("rezervasyon", "bookingInfo")}${infoLink("iptal", "cancellationInfo")}</div>`);
+    `<div class="pp-info-links">${infoLink("on-bilgilendirme", "preInfo")}${infoLink("mesafeli-satis", "saleTerms")}${infoLink("iptal", "cancellationInfo")}</div>
+     <label class="bk-agreement"><input type="checkbox" required autocomplete="off"><span>${t("acceptTerms")}</span></label>`);
+  // This control belongs to this offer only. No marketing consent or new guest fields.
+  const agreement = get(".bk-agreement input");
   // A restored search may have ages only. Birth dates never go into browser storage.
   const needsBirthdays = () => hasRates && stay.child > stay.childBirthdays.length;
   function updateDates() {
@@ -152,6 +155,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       ${icon(glyph)}${text}<i class="bk-switch"></i></button>`;
   }
   function draw(focus) {
+    agreement.checked = false;
     const { room, breakfast, refundable, total } = selection;
     // One comparable rate per room, cheapest first. Keep the chosen room on
     // screen even when another class has a lower price.
@@ -186,9 +190,11 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       </div>`;
     }).join("");
     get(".bk-summary").innerHTML = `<div><strong>${label(room)}</strong><span>${duration()}</span></div>
-      <p>${breakfast ? b.meal : b.none} · ${policy(selection)}</p>`;
-    const amount = `<span>${b.total} · ${duration()}</span><strong>${money(total)}</strong>`;
-    get(".bk-total").innerHTML = amount + `<span>${icon("check")}${b.arrivalPay}</span>`;
+      <p>${dates()} · ${guestCount()}</p>
+      <p>${breakfast ? b.meal : b.none} · ${policy(selection)}</p>
+      <p>${t("withdrawal")}</p>`;
+    get(".bk-total").innerHTML = `<span>${t("dueNow")}</span><bdi dir="ltr">0 TRY</bdi>
+      <span>${b.total} · ${t("dueArrival")}</span><strong>${money(total)}</strong>`;
     get(".bk-continue div").innerHTML = `<span>${b.total} · ${duration()}</span><strong>${money(total)}</strong>
       <span>${b.arrivalPay}</span>`;
     get(".bk-preview").hidden = result.live;
@@ -376,6 +382,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!result || !selection || submitting || completed || flow.hidden) return;
+    if (!agreement.checked) return agreement.reportValidity();
     if (needsBirthdays()) return guestPicker();
     const guest = Object.fromEntries(new FormData(form));
     if (stay.child) guest.childBirthdays = stay.childBirthdays;
@@ -442,10 +449,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     feedback.replaceChildren();
     page.classList.remove("bk-issued");
     stay.childBirthdays = [];
-    if (location.hash === "#booking") {
-      if (history.state?.booking) history.back();
-      else history.replaceState(null, "", location.pathname + location.search);
-    }
+    leaveBooking();
   });
   function open(preference) {
     if (page.open) return;
@@ -459,7 +463,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   }
   function close() {
     if (submitting) {
-      history.pushState({ booking: true }, "", "#booking");
+      enterBooking();
     } else if (page.open) page.close();
   }
   return { open, close, refresh };

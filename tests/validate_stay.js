@@ -8,6 +8,15 @@ const { booking } = require("../data/hotel-facts.json");
 const { forLanguage } = require("../assets/stay/labels");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const homeSet = new Set(Object.values(navigationLanguages).map((v) => v.home));
+const terms = cheerio.load(read("rezervasyon-bilgileri.html"));
+const sections = ["on-bilgilendirme", "mesafeli-satis", "iptal", "rezervasyon", "gizlilik", "iletisim"];
+for (const id of sections) {
+  assert.equal(terms("section#" + id).length, 1, id);
+  assert.equal(terms('nav a[href="#' + id + '"]').length, 1, id);
+}
+assert(terms("#iletisim").text().includes("0728077864800001"));
+assert.equal(terms('#iletisim a[href="tel:+904625020012"]').length, 1);
+assert.equal(terms("form").length, 0);
 const seen = new Set();
 let pages = 0;
 function visit(dir) {
@@ -56,6 +65,23 @@ function visit(dir) {
     assert.equal($('img[src*="oak.svg"]').length, 0, route);
     assert.equal($('.guide-card .pp-post-photo img[loading="lazy"]').length, $(".guide-card").length, route);
     const lang = languageForPath(route);
+    const bookingPath = navigationLanguages[lang].home + "booking/";
+    assert.equal($("footer .pp-info a[data-direct]").attr("href"), bookingPath, route);
+    assert.equal($('a[href="#booking"]').length, 0, route);
+    for (const id of sections) {
+      assert.equal($('footer .pp-info a[hreflang="tr"][href="/rezervasyon-bilgileri.html#' + id + '"]').length, 1, route);
+    }
+    if (route === bookingPath) {
+      assert.equal($("body[data-booking-entry]").length, 1, route);
+      assert.equal($("html").attr("lang"), lang);
+      assert.equal($("html").attr("dir"), ["ar", "fa"].includes(lang) ? "rtl" : "ltr");
+      assert.equal($('link[rel="canonical"]').attr("href"), "https://pelitparkhotel.com" + bookingPath);
+      assert.equal($("a[data-hosted]").attr("href"), booking.engineUrl);
+      assert.equal($('meta[http-equiv="refresh"], iframe, form').length, 0);
+      for (const [code, info] of Object.entries(navigationLanguages)) {
+        assert.equal($('.language-switcher a[lang="' + code + '"]').attr("href"), info.home + "booking/");
+      }
+    }
     assert.equal($(".concierge").length, ["ar", "en", "tr"].includes(lang) ? 1 : 0, route);
     if (homeSet.has(route)) {
       seen.add(route);
@@ -174,8 +200,9 @@ const start = Date.UTC(date.year, date.month - 1, date.day + 1) / 86400000;
 const stay = { start, end: start + 2, adult: 2, child: 2, ages: [4, 8] };
 const iso = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
 for (const lang of Object.keys(navigationLanguages)) {
+  assert(fs.existsSync(path.join(ROOT, navigationLanguages[lang].home, "booking/index.html")));
   const publicSite = fixture(lang, stay, "https://pelitparkhotel.com/");
-  assert.equal(publicSite.dest.href, "#booking");
+  assert.equal(publicSite.dest.href, navigationLanguages[lang].home + "booking/");
   assert.equal(publicSite.dest.dataset.picker, "booking");
   publicSite.click({ do: "guests" });
   const picker = publicSite.find("#picker").innerHTML;

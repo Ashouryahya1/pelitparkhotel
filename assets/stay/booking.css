@@ -133,8 +133,16 @@
 #pp-booking .bk-notice strong { display: block; margin-bottom: 2px }
 #pp-booking .bk-pay { margin-top: 15px }
 #pp-booking .bk-total { grid-template-columns: 1fr auto; align-items: center; gap: 3px 10px }
-#pp-booking .bk-total strong { font-size: 1.6rem; font-weight: 700; grid-row: span 2 }
-#pp-booking .bk-total span:last-child { display: flex; color: var(--accent); gap: 4px; align-items: center }
+#pp-booking .bk-total strong { font-size: 1.45rem; font-weight: 700 }
+#pp-booking .bk-total > :nth-child(even) { justify-self: end; white-space: nowrap }
+#pp-booking .bk-total > bdi { color: var(--accent); font-size: .94rem; font-weight: 700 }
+#pp-booking .bk-agreement {
+  display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 12px;
+  border-radius: 12px; background: #eff6f2; font-size: 14px; line-height: 1.5; cursor: pointer
+}
+#pp-booking .bk-agreement input { flex: none; margin: 1px 0 0; width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer }
+#pp-booking .bk-agreement:has(:user-invalid) { outline: 2px solid #ad5030 }
+#pp-booking .bk-summary p + p { margin-top: 3px }
 #pp-booking .bk-cta {
   display: flex; justify-content: center; align-items: center; color: white; background: var(--ink);
   min-height: 54px; padding: 10px 18px; border-radius: 13px; font-weight: 700; gap: 9px; width: 100%

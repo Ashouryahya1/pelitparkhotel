@@ -5,6 +5,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { ROOT, navigationLanguages, languageForPath, groups } = require("./lib/site-languages");
 const { languageSelector } = require("./lib/language-selector");
+const { applyLinker } = require("./apply-linker");
 const { forLanguage } = require("../assets/stay/labels");
 const { booking } = require("../data/hotel-facts.json");
 const { benefitLine, enhanceSearch, copy: intentCopy } = require("./lib/search-intent");
@@ -144,12 +145,56 @@ function bookingInformation(html, lang, d) {
   if (footer < 0 || end < footer) throw Error("Missing footer for booking information");
   const bar = source.indexOf('<div class="footer__bar"', footer);
   const at = bar > footer && bar < end ? bar : end;
-  const items = [["rezervasyon", d.bookingInfo], ["iptal", d.cancellationInfo],
-    ["gizlilik", d.privacyInfo], ["iletisim", d.companyInfo]];
+  const items = [["rezervasyon", d.bookingGuide], ["on-bilgilendirme", d.preInfo],
+    ["mesafeli-satis", d.saleTerms], ["iptal", d.refundTerms],
+    ["gizlilik", d.privacyTerms], ["iletisim", d.companyInfo]];
   const links = items.map(([section, label]) =>
     `<a href="/rezervasyon-bilgileri.html#${section}" hreflang="tr">${label}${lang === "tr" ? "" : " (TR)"}</a>`
   ).join("");
-  return source.slice(0, at) + pp("info", `<div class="pp-info">${links}</div>`) + source.slice(at);
+  const direct = `<a data-direct href="${navigationLanguages[lang].home}booking/">${d.book}</a>`;
+  return source.slice(0, at) + pp("info", `<div class="pp-info">${direct}${links}</div>`) + source.slice(at);
+}
+
+// GitHub Pages serves physical directories. Keep shared booking links reloadable
+// without hash redirects, extra client routers or copies of the whole home page.
+const routes = Object.fromEntries(Object.entries(navigationLanguages).map(([k, v]) => [k, v.home + "booking/"]));
+function bookingEntry(lang, route) {
+  const { home } = navigationLanguages[lang];
+  const d = forLanguage(lang);
+  const dir = ["ar", "fa"].includes(lang) ? "rtl" : "ltr";
+  const nav = navigation({ home, isHome: false, lang, d, language: languageSelector(lang, routes), originalLinks: "" });
+  const html = `<!doctype html>
+<html lang="${lang}" dir="${dir}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,follow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>${d.bookingInfo} | Pelit Park Hotel</title>
+  <link rel="canonical" href="https://pelitparkhotel.com${route}">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="${style}">
+  <script defer src="${labels}"></script>
+  <script defer data-booking-js="${bookingScript}" data-booking-css="${bookingStyle}" src="${script}"></script>
+</head>
+<body data-stay="inside" data-scene="room" data-booking-entry>
+  <div class="pp-shell">${nav}${persistent(d)}</div>
+  <main>
+    <span>Pelit Park Hotel · ${d.city}</span>
+    <h1>${d.bookingInfo}</h1>
+    <a href="${booking.engineUrl}" data-hosted>${d.book} · Rezervasyonal ↗</a>
+    <a href="tel:+904625020012" dir="ltr">+90 462 502 00 12</a>
+    <a href="${home}">Pelit Park Hotel</a>
+  </main>
+  <footer></footer>
+  <script src="/assets/js/booking-events.js"></script>
+</body>
+</html>
+`;
+  const dirPath = path.join(ROOT, route);
+  fs.mkdirSync(dirPath, { recursive: true });
+  fs.writeFileSync(path.join(dirPath, "index.html"), applyLinker(bookingInformation(html, lang, d)));
 }
 
 let count = 0,
@@ -162,6 +207,7 @@ for (const file of files(ROOT)) {
       .split(path.sep)
       .join("/")
       .replace(/index\.html$/, "");
+  if (Object.values(routes).includes(route)) continue;
   const lang = languageForPath(route),
     home = navigationLanguages[lang].home,
     isHome = route === home,
@@ -169,6 +215,14 @@ for (const file of files(ROOT)) {
   if (intentCopy[lang]) d.find = intentCopy[lang].rate;
   let html = fs.readFileSync(file, "utf8");
   if (!html.includes("<header") || !html.includes("<body")) continue;
+  if (process.argv.includes("--booking-only")) {
+    const updated = html.replace(/\/assets\/stay\/(stay\.css|labels\.js|booking\.js|booking\.css|stay\.js)\?v=[a-f0-9]+/g,
+      (_, name) => asset(name));
+    fs.writeFileSync(file, bookingInformation(updated, lang, d));
+    count++;
+    if (isHome) homes++;
+    continue;
+  }
   const isAd = route === "/ar/google-ads/";
   const type = isHome ? "home" : isAd ? "campaign" : route.includes("/guides/") ? "guide" : "inside";
   const old = html.match(/<!-- PP:shell -->([\s\S]*?)<!-- \/PP:shell -->/)?.[1];
@@ -250,4 +304,5 @@ for (const file of files(ROOT)) {
   fs.writeFileSync(file, bookingInformation(html, lang, d));
   count++;
 }
-console.log("Applied Pelit Park’s shared design to " + count + " pages including " + homes + " homepages.");
+for (const [code, route] of Object.entries(routes)) bookingEntry(code, route);
+console.log("Updated " + count + " pages including " + homes + " homepages and built " + Object.keys(routes).length + " booking routes.");

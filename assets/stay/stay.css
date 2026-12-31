@@ -1036,6 +1036,16 @@ body:not(.pp-ready) .pp-ratebox .pp-assurance{display:none}
 @media(prefers-reduced-motion:reduce){body[data-stay] .pp-context a,body[data-stay] .pp-ratebox .pp-rate-action{transition:none}}
 
 /* Links to the hotel's Turkish reservation information. */
+body[data-booking-entry] {margin:0;background:#f8f6ef}
+body[data-booking-entry] .pp-shell #topbar {background:#102833}
+body[data-booking-entry] .pp-shell #sticky {display:none}
+body[data-booking-entry] main {
+  display:grid;justify-items:center;text-align:center;align-content:center;gap:18px;
+  min-height:70vh;padding:100px 5% 60px;color:#102833;font:400 1rem/1.5 DM,Arabic,Kartuli,Arial,sans-serif
+}
+body[data-booking-entry] main h1{font:400 clamp(2rem,5vw,4rem)/1.18 Georgia,serif;margin:0}
+body[data-booking-entry] main a{color:#135749;text-decoration:underline;text-underline-offset:4px}
+body[data-booking-entry] main a:first-of-type{color:white;background:#135749;border-radius:40px;padding:14px 24px;text-decoration:none}
 body[data-stay] footer .pp-info {
   position:relative;display:flex;justify-content:center;flex-wrap:wrap;gap:4px 26px;
   padding:14px 5%;border-top:1px solid #ffffff26
