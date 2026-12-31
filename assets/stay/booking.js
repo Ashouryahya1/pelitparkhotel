@@ -1,4 +1,4 @@
-import { bookingLabels, marriageNote } from "./booking-labels.js?v=payonline1";
+import { bookingLabels, marriageNote } from "./booking-labels.js?v=payoffer1";
 import { bookingDocument, documentMarkup } from "./booking-document.js?v=verified1";
 
 const wa = "https://wa.me/905521510012";
@@ -350,21 +350,24 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     const ok = numbered && data.status === "confirmed" && data.confirmation?.verified === true;
     form.reset();
     stay.childBirthdays = [];
+    // Optional prepayment on the bank's 3D Secure page. Only a same-site link the server issued.
+    // The server adds it to an offer only when the hotel allows paying before confirmation.
+    const payUrl = numbered && (ok || data.status === "not_booked") &&
+      /^\/api\/payments\/pay\?token=[\da-f-]{36}$/.test(data.onlinePayment?.url || "") ? data.onlinePayment.url : "";
+    const payLink = payUrl ? `<a class="bk-cta bk-pay-online" href="${payUrl}">${icon("check")}${b.payOnline}</a>` : "";
     if (numbered && !ok) {
       const failed = data.status === "not_booked";
       const text = encodeURIComponent((failed ? b.completeRequest : b.inquiry).replace("{id}", data.reference));
-      message(`<h3 tabindex="-1">${failed ? b.notBooked : b.unverified}</h3>
+      message(`<h3 tabindex="-1">${payUrl ? b.offerTitle : failed ? b.notBooked : b.unverified}</h3>
         <strong>${b.requestNo} <bdi dir="ltr">${data.reference}</bdi></strong>
         <p>${label(selection.room)} · ${guestCount()} · ${dates()}</p>
-        <p>${failed ? b.notBookedHelp : b.checkFirst}</p>
+        <p>${payUrl ? b.offerHelp : failed ? b.notBookedHelp : b.checkFirst}</p>
+        ${payLink}
         <a class="bk-cta" href="${wa}?text=${text}" target="_blank" rel="noopener noreferrer">${icon("chat")}${b.reception} · WhatsApp</a>`);
       feedback.querySelector("h3").focus({ preventScroll: true });
       if (!failed) watchRequest(result.ticket, data.reference, { first: guest.first, last: guest.last });
       return;
     }
-    // Optional prepayment on the bank's 3D Secure page. Only a same-site link the server issued.
-    const payUrl = ok && /^\/api\/payments\/pay\?token=[\da-f-]{36}$/.test(data.onlinePayment?.url || "") ? data.onlinePayment.url : "";
-    const payLink = payUrl ? `<a class="bk-cta bk-pay-online" href="${payUrl}">${icon("check")}${b.payOnline}</a>` : "";
     if (ok) {
       // Keep the verified reference visible even if document formatting fails.
       try {

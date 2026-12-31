@@ -11,6 +11,9 @@ const copy = {
     processing: "Ödemeniz kontrol ediliyor", processingHelp: "Tekrar ödeme yapmayın. Resepsiyon bankayla kontrol edip size dönecek.",
     expired: "Bu ödeme bağlantısının süresi doldu", expiredHelp: "Rezervasyonunuz geçerli. Ödemeyi otelde yapabilirsiniz.",
     invalid: "Kart bilgilerini kontrol edin", limit: "Çok fazla deneme yapıldı. Ödemeyi otelde yapabilirsiniz.",
+    pendingNote: "Odanız henüz kesinleşmedi. Ödemenizden sonra resepsiyon rezervasyonunuzu onaylayıp size haber verir. Onaylayamazsak ödediğiniz tutarın tamamını iade ederiz.",
+    pendingPaid: "Odanız henüz kesinleşmedi. Resepsiyon rezervasyonunuzu onaylayıp size haber verecek. Onaylayamazsak ödediğiniz tutarın tamamını iade ederiz.",
+    pendingDesk: "Odanız henüz kesinleşmedi. Rezervasyonunuzu tamamlamak için resepsiyona yazın.",
     home: "Ana sayfaya dön", again: "Tekrar dene", reception: "Resepsiyon: +90 552 151 00 12",
   },
   en: {
@@ -22,6 +25,9 @@ const copy = {
     processing: "We're checking your payment", processingHelp: "Please don't pay again. Reception will check with the bank and get back to you.",
     expired: "This payment link has expired", expiredHelp: "Your reservation stands. You can pay at the hotel.",
     invalid: "Please check the card details", limit: "Too many tries. You can pay at the hotel.",
+    pendingNote: "Your room isn't confirmed yet. After you pay, reception will confirm your booking and let you know. If we can't confirm it, we'll refund everything you paid.",
+    pendingPaid: "Your room isn't confirmed yet. Reception will confirm your booking and let you know. If we can't confirm it, we'll refund everything you paid.",
+    pendingDesk: "Your room isn't confirmed yet. Please message reception to complete your booking.",
     home: "Back to the home page", again: "Try again", reception: "Reception: +90 552 151 00 12",
   },
   ar: {
@@ -33,6 +39,9 @@ const copy = {
     processing: "نراجع عملية الدفع", processingHelp: "من فضلك لا تدفع مرة أخرى. سيتواصل معك الاستقبال بعد المراجعة مع البنك.",
     expired: "انتهت صلاحية رابط الدفع", expiredHelp: "حجزك قائم. يمكنك الدفع في الفندق.",
     invalid: "تحقق من بيانات البطاقة", limit: "محاولات كثيرة. يمكنك الدفع في الفندق.",
+    pendingNote: "غرفتك لم تتأكد بعد. بعد الدفع سيؤكد الاستقبال حجزك ويبلغك. إذا تعذّر التأكيد، نعيد لك كامل المبلغ المدفوع.",
+    pendingPaid: "غرفتك لم تتأكد بعد. سيؤكد الاستقبال حجزك ويبلغك. إذا تعذّر التأكيد، نعيد لك كامل المبلغ المدفوع.",
+    pendingDesk: "غرفتك لم تتأكد بعد. راسل الاستقبال لإتمام الحجز.",
     home: "العودة للصفحة الرئيسية", again: "حاول مرة أخرى", reception: "الاستقبال: ‎+90 552 151 00 12",
   },
 };
@@ -49,8 +58,8 @@ function shell(lang, body) {
 body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f3ee;color:#222}main{max-width:28rem;margin:2rem auto;padding:1.5rem;background:#fff;border-radius:12px}
 h1{font-size:1.4rem;margin:0 0 .5rem}label{display:block;margin:.8rem 0 .2rem;font-weight:600}input[type=text]{box-sizing:border-box;width:100%;padding:.6rem;font:inherit;border:1px solid #bbb;border-radius:8px}
 .row{display:flex;gap:.8rem}.row>div{flex:1}fieldset{border:1px solid #ddd;border-radius:8px;margin:1rem 0}.plan{font-weight:400}
-button,.cta{display:block;width:100%;margin-top:1.2rem;padding:.8rem;font:inherit;font-weight:600;color:#fff;background:#1e5b3f;border:0;border-radius:8px;text-align:center;text-decoration:none}
-.note{color:#555;font-size:.9rem}.err{color:#a40000;font-weight:600}</style></head><body><main>${body}</main></body></html>`;
+button,.cta{display:block;box-sizing:border-box;width:100%;margin-top:1.2rem;padding:.8rem;font:inherit;font-weight:600;color:#fff;background:#1e5b3f;border:0;border-radius:8px;text-align:center;text-decoration:none}
+.note{color:#555;font-size:.9rem}.pending{padding:.8rem;background:#fff4d6;border-radius:8px}.err{color:#a40000;font-weight:600}</style></head><body><main>${body}</main></body></html>`;
 }
 
 function payForm(state, { token, error } = {}) {
@@ -58,6 +67,7 @@ function payForm(state, { token, error } = {}) {
   const plans = state.options.map((o, i) => `<label class="plan"><input type="radio" name="plan" value="${escape(o.plan)}"${i === state.options.length - 1 ? " checked" : ""} required>
     ${w[o.plan]}: <bdi dir="ltr">${money(o.now)}</bdi>${o.atHotel ? ` · ${w.balance}: <bdi dir="ltr">${money(o.atHotel)}</bdi>` : ""}</label>`).join("");
   return shell(state.lang, `<h1>${w.title}</h1><p>${w.reservation} <bdi dir="ltr">${escape(state.reference)}</bdi></p>
+${state.roomPending ? `<p class="pending">${w.pendingNote}</p>` : ""}
 ${error ? `<p class="err" role="alert">${w[error] || w.failed}</p>` : ""}
 <form method="post" action="/api/payments/start" autocomplete="on">
 <input type="hidden" name="token" value="${escape(token)}">
@@ -74,7 +84,10 @@ ${error ? `<p class="err" role="alert">${w[error] || w.failed}</p>` : ""}
 function resultPage(state) {
   const w = words(state.lang);
   const title = { paid: w.paid, processing: w.processing, expired: w.expired, limit: w.failed }[state.status] || w.failed;
-  const help = { paid: "", processing: w.processingHelp, expired: w.expiredHelp, limit: w.limit }[state.status] ?? w.retry;
+  // An offer has no room and no pay-at-hotel fallback, so it never uses the usual wording.
+  const help = state.roomPending
+    ? { paid: w.pendingPaid, processing: w.processingHelp + " " + w.pendingPaid }[state.status] ?? w.pendingDesk
+    : { paid: "", processing: w.processingHelp, expired: w.expiredHelp, limit: w.limit }[state.status] ?? w.retry;
   const home = state.lang && state.lang !== "tr" && copy[state.lang] ? "/" + state.lang + "/" : "/";
   const order = state.order;
   return shell(state.lang, `<h1>${title}</h1>

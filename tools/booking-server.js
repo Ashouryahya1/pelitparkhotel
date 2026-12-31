@@ -24,19 +24,22 @@ const rootFiles = new Set(["/styles.css", "/main.js", "/language.js", "/rezervas
   "/sitemap.xml", "/sitemap-guides.xml", "/google6071fe846796a234.html", "/yandex_7254ee40d342bb1b.html",
   "/sales/favicon.ico", "/sales/favicon.svg"]);
 
-// Adds an online payment link to a verified confirmation. The amounts come from the
+// Adds an online payment link to a verified confirmation. With payOffers the hotel also
+// accepts payment for an ElektraWeb offer (Teklif) that reception still has to confirm. The amounts come from the
 // server's own copy of the repriced stay, never from the browser.
-function withPayments(service, store, checkout) {
+function withPayments(service, store, checkout, { payOffers = false } = {}) {
   const nightsOf = (stay) => Math.round((Date.parse(stay.to) - Date.parse(stay.from)) / 86400000);
   async function confirm(input) {
     const result = await service.confirm(input);
-    if (result?.status !== "confirmed" || result.confirmation?.verified !== true) return result;
+    const booked = result?.status === "confirmed" && result.confirmation?.verified === true;
+    const pending = payOffers && result?.status === "not_booked" && !!result.reference;
+    if (!booked && !pending) return result;
     try {
       const quote = await store.load(input.ticket);
       const rate = quote?.rates?.[input.index];
       if (!rate) return result;
       const options = paymentOptions(rate, nightsOf(quote.stay), "TRY");
-      const token = checkout.offer(result.reference, quote.stay.lang || "tr", options);
+      const token = checkout.offer(result.reference, quote.stay.lang || "tr", options, pending);
       return token ? { ...result, onlinePayment: { url: paymentPaths.pay + "?token=" + token } } : result;
     } catch {
       // Payment is optional. The reservation stands with payment at the hotel.
@@ -62,6 +65,10 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
   const profiles = profileRoutes(allowed.origin);
   if (!local && allowed.protocol !== "https:") throw new Error("Use HTTPS for public bookings.");
   const limits = new Map();
+  // Behind Caddy every connection comes from 127.0.0.1, so limits need the forwarded guest IP.
+  // Caddy replaces any X-Forwarded-For value that a visitor sends.
+  const clientIp = (req) => ((trustProxy && (req.headers["x-forwarded-for"] || "").split(",")[0].trim()) ||
+    req.socket.remoteAddress).replace(/^::ffff:/, "");
   return http.createServer(async (req, res) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -82,7 +89,9 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
         return;
       }
       const page = (code, html, csp = true) => {
-        const headers = { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
+        const headers = { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY",
+          // no-referrer would make browsers send "Origin: null" with the card form, which start rejects.
+          "Referrer-Policy": csp ? "same-origin" : "strict-origin" };
         if (csp) headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
         res.writeHead(code, headers);
         res.end(html);
@@ -103,7 +112,7 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
           // Only our own card page may start a payment.
           if (req.headers.origin !== allowed.origin) return fail(403);
           const minute = Math.floor(Date.now() / 60000);
-          const key = req.socket.remoteAddress + paymentPaths.start;
+          const key = clientIp(req) + paymentPaths.start;
           const count = (limits.get(key)?.minute === minute ? limits.get(key).count : 0) + 1;
           if (count > 10) return fail(429);
           limits.set(key, { minute, count });
@@ -112,9 +121,7 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
             holder: (form.holder || "").trim().replace(/\s+/g, " "), number: (form.number || "").replace(/[\s-]/g, ""),
             month: (form.month || "").trim(), year: (form.year || "").trim(), cvv: (form.cvv || "").trim(),
           };
-          const ip = trustProxy ? (req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress
-            : req.socket.remoteAddress;
-          const answer = await checkout.start(form.token, form.plan, card, ip.replace(/^::ffff:/, ""));
+          const answer = await checkout.start(form.token, form.plan, card, clientIp(req));
           if (answer.status === "redirect") return page(200, answer.html, false);
           if (answer.status === "invalid" || answer.status === "declined" || answer.status === "unavailable") {
             const state = checkout.view(form.token);
@@ -138,7 +145,7 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
       if (!action) return fail(404);
       const minute = Math.floor(Date.now() / 60000);
       for (const [id, entry] of limits) if (entry.minute !== minute) limits.delete(id);
-      const id = req.socket.remoteAddress + url.pathname;
+      const id = clientIp(req) + url.pathname;
       const count = (limits.get(id)?.count || 0) + 1;
       if (count > (action === service.search ? 60 : 12)) return fail(429);
       limits.set(id, { minute, count });
@@ -202,7 +209,7 @@ if (require.main === module) {
     }
     const { DatabaseSync } = require("node:sqlite");
     checkout = kuveytTurkCheckout(new DatabaseSync(file), kuveytTurkClient(pos), origin);
-    service = withPayments(service, store, checkout);
+    service = withPayments(service, store, checkout, { payOffers: process.env.PAY_OFFERS === "1" });
   }
   const server = createServer(service, origin, { checkout, trustProxy: process.env.TRUST_PROXY === "1" });
   server.listen(port, "127.0.0.1", () => {

@@ -73,7 +73,7 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
   const okUrl = base.origin + paths.success;
   const failUrl = base.origin + paths.failure;
   db.exec("CREATE TABLE IF NOT EXISTS kt_offers (token TEXT PRIMARY KEY, reference TEXT UNIQUE NOT NULL, " +
-    "lang TEXT NOT NULL, options TEXT NOT NULL, expires_at INTEGER NOT NULL, " +
+    "lang TEXT NOT NULL, options TEXT NOT NULL, room_pending INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, " +
     "created_at TEXT DEFAULT CURRENT_TIMESTAMP);" +
     "CREATE TABLE IF NOT EXISTS kt_orders (id TEXT PRIMARY KEY, token TEXT NOT NULL, reference TEXT NOT NULL, " +
     "plan TEXT NOT NULL, amount INTEGER NOT NULL, balance INTEGER NOT NULL, currency TEXT NOT NULL, " +
@@ -86,14 +86,16 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
   const setStatus = db.prepare("UPDATE kt_orders SET status=?, bank_order_id=COALESCE(?, bank_order_id), " +
     "bank_code=?, bank_message=?, updated_at=CURRENT_TIMESTAMP WHERE id=?");
 
-  // Called once a reservation is verified. Repeats return the same token.
-  function offer(reference, lang, options) {
+  // Called once a reservation is verified, or for an ElektraWeb offer (Teklif) when the
+  // hotel allows it. roomPending keeps every page honest: the room is not confirmed yet.
+  // Repeats return the same token.
+  function offer(reference, lang, options, roomPending = false) {
     if (!/^[1-9]\d{0,14}$/.test(reference) || !Array.isArray(options) || !options.length) return null;
     const plans = options.filter((o) => ["first_night", "full"].includes(o.plan) &&
       o.currency === "TRY" && Number.isSafeInteger(o.now) && o.now > 0);
     if (!plans.length) return null;
-    db.prepare("INSERT OR IGNORE INTO kt_offers(token,reference,lang,options,expires_at) VALUES(?,?,?,?,?)")
-      .run(randomUUID(), reference, lang, JSON.stringify(plans), now() + OFFER_TTL);
+    db.prepare("INSERT OR IGNORE INTO kt_offers(token,reference,lang,options,room_pending,expires_at) VALUES(?,?,?,?,?,?)")
+      .run(randomUUID(), reference, lang, JSON.stringify(plans), roomPending ? 1 : 0, now() + OFFER_TTL);
     return db.prepare("SELECT token FROM kt_offers WHERE reference=?").get(reference).token;
   }
 
@@ -101,7 +103,7 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     const row = typeof token === "string" && /^[\da-f-]{36}$/.test(token) ? findOffer.get(token) : null;
     if (!row) return { status: "missing" };
     const paid = settled.get(token);
-    const result = { reference: row.reference, lang: row.lang, options: JSON.parse(row.options) };
+    const result = { reference: row.reference, lang: row.lang, options: JSON.parse(row.options), roomPending: !!row.room_pending };
     if (paid) return { ...result, status: paid.status === "captured" ? "paid" : "processing", order: paid };
     if (row.expires_at < now()) return { ...result, status: "expired" };
     return { ...result, status: "open" };
@@ -110,11 +112,12 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
   // Returns the bank's 3D page, or a refusal. card is checked by validCard first.
   async function start(token, plan, card, ip) {
     const state = view(token);
-    if (state.status !== "open") return { status: state.status, lang: state.lang, reference: state.reference };
+    const about = { lang: state.lang, reference: state.reference, roomPending: state.roomPending };
+    if (state.status !== "open") return { status: state.status, ...about };
     const option = state.options.find((o) => o.plan === plan);
-    if (!option || !validCard(card)) return { status: "invalid", lang: state.lang, reference: state.reference };
+    if (!option || !validCard(card)) return { status: "invalid", ...about };
     const attempt = db.prepare("SELECT count(*) AS n FROM kt_orders WHERE token=?").get(token).n + 1;
-    if (attempt > 5) return { status: "limit", lang: state.lang, reference: state.reference };
+    if (attempt > 5) return { status: "limit", ...about };
     const id = "PP" + state.reference + "-" + attempt;
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -133,11 +136,11 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     } catch {
       // No money moves before provision, so a lost answer is a plain failure.
       setStatus.run("failed", null, null, "no bank answer", id);
-      return { status: "unavailable", lang: state.lang, reference: state.reference };
+      return { status: "unavailable", ...about };
     }
     if (answer.status !== "redirect") {
       setStatus.run("failed", null, answer.code, answer.message, id);
-      return { status: "declined", lang: state.lang, reference: state.reference };
+      return { status: "declined", ...about };
     }
     return { status: "redirect", html: answer.html };
   }
@@ -149,7 +152,8 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     const order = typeof id === "string" && /^PP\d{1,15}-\d$/.test(id) ? findOrder.get(id) : null;
     if (!order) return { status: "missing" };
     const offerRow = findOffer.get(order.token);
-    const reply = (status) => ({ status, lang: offerRow.lang, reference: order.reference, order: findOrder.get(id) });
+    const reply = (status) => ({ status, lang: offerRow.lang, reference: order.reference,
+      roomPending: !!offerRow.room_pending, order: findOrder.get(id) });
     if (!success) {
       db.prepare("UPDATE kt_orders SET status='failed', bank_code=?, bank_message=?, updated_at=CURRENT_TIMESTAMP " +
         "WHERE id=? AND status='pending'").run(null, safeText(fields.ResponseMessage), id);
@@ -174,6 +178,8 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     }
     setStatus.run(result.approved ? "captured" : "failed", result.approved ? String(fields.Result_OrderId) : null,
       result.code, result.message, id);
+    // Reference only, no guest or card data. Reception must turn this offer into a booking.
+    if (result.approved && offerRow.room_pending) console.warn("PAID, ROOM NOT CONFIRMED: ElektraWeb offer", order.reference);
     return reply(result.approved ? "paid" : "failed");
   }
   return { offer, view, start, complete };

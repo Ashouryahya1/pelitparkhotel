@@ -6,6 +6,7 @@ const { DatabaseSync } = require("node:sqlite");
 const { hashData, kuveytTurkConfig, kuveytTurkClient, endpoints } = require("../tools/lib/kuveytturk-pos");
 const { kuveytTurkCheckout, validCard, paths } = require("../tools/lib/payment-gateway");
 const { createServer, withPayments } = require("../tools/booking-server");
+const { payForm, resultPage } = require("../tools/lib/payment-pages");
 
 // Vectors produced by KTPayConfig::get_hash_data in the bank's own WooCommerce module.
 assert.equal(hashData("496PP1-110000https://h/okhttps://h/failapitest", "api123"),
@@ -194,6 +195,7 @@ async function testServer() {
     assert.equal(page.status, 200);
     assert.match(page.headers["content-security-policy"], /default-src 'none'/);
     assert(!/<script/i.test(page.text), "card page runs no script");
+    assert.equal(page.headers["referrer-policy"], "same-origin", "no-referrer makes browsers send Origin: null");
     assert.match(page.text, /2\.450,50 TRY/);
     const token = new URL(origin + confirmed.onlinePayment.url).searchParams.get("token");
     const fields = new URLSearchParams({ token, plan: "first_night", holder: "Test Guest",
@@ -209,13 +211,56 @@ async function testServer() {
     assert.match(back.text, /Ödemeniz alındı/);
     assert.equal((await call("POST", paths.webhook, "", form)).status, 503);
     assert.equal((await call("GET", paths.pay + "?token=missing")).status, 404);
+    const proxied = createServer(service, origin, { checkout, trustProxy: true });
+    server.close();
+    await new Promise((r) => proxied.listen(port, "127.0.0.1", r));
+    try {
+      const attempt = (ip) => call("POST", paths.start, "token=x", { ...form, origin, "x-forwarded-for": ip });
+      for (let i = 0; i < 10; i++) await attempt("203.0.113.1");
+      assert.equal((await attempt("203.0.113.1")).status, 429);
+      assert.notEqual((await attempt("203.0.113.2")).status, 429, "one guest never blocks another");
+    } finally { proxied.close(); }
   } finally {
     server.close();
   }
 }
 
+// The hotel chose to take payment while website bookings still arrive as offers.
+async function testOffers() {
+  const bank = fakeBank();
+  const checkout = kuveytTurkCheckout(new DatabaseSync(":memory:"), kuveytTurkClient(config, bank.request), "https://hotel.invalid");
+  const stay = { from: "2027-03-01", to: "2027-03-02", adults: 1, ages: [], lang: "tr" };
+  const store = { load: async () => ({ stay, rates: [{ offer: { total: 2000, refundable: false }, nightlyNet: [2000] }] }) };
+  const service = { confirm: async ({ status }) => ({ status, ...(status === "declined" ? {} : { reference: "4321" }) }) };
+  assert.equal((await withPayments(service, store, checkout).confirm({ status: "not_booked", index: 0 })).onlinePayment, undefined, "off by default");
+  const open = withPayments(service, store, checkout, { payOffers: true });
+  for (const status of ["unknown", "declined"]) {
+    assert.equal((await open.confirm({ status, index: 0 })).onlinePayment, undefined, status + " is never payable");
+  }
+  const result = await open.confirm({ status: "not_booked", index: 0 });
+  assert.equal(result.status, "not_booked", "an offer is never shown as confirmed");
+  const token = result.onlinePayment.url.split("token=")[1];
+  const state = checkout.view(token);
+  assert.equal(state.roomPending, true);
+  assert.match(payForm(state, { token }), /henüz kesinleşmedi.*iade ederiz/s);
+  assert.equal((await checkout.start(token, "full", card, "203.0.113.5")).status, "redirect");
+  const warn = console.warn, notes = [];
+  console.warn = (...args) => notes.push(args.join(" "));
+  let paid;
+  try { paid = await checkout.complete(true, { Result_MerchantOrderId: "PP4321-1", Result_OrderId: "5", Result_MD: "m" }); }
+  finally { console.warn = warn; }
+  assert.equal(paid.status, "paid");
+  assert.match(notes.join(), /ROOM NOT CONFIRMED.*4321/);
+  assert.match(resultPage(paid), /Ödemeniz alındı.*henüz kesinleşmedi/s);
+  for (const status of ["expired", "limit", "failed"]) {
+    const page = resultPage({ status, lang: "tr", reference: "4321", roomPending: true });
+    assert(!/Rezervasyonunuz geçerli|otelde yap/.test(page), status + " must not promise a room");
+  }
+}
+
 (async () => {
   await testCheckout();
+  await testOffers();
   await testRefusals();
   await testServer();
   console.log("Verified Kuveyt Türk hashes, 3D Secure start, provision, replays, refusals and the card page.");
