@@ -130,7 +130,7 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
           return page(200, resultPage(answer));
         }
         // Return from the bank's 3D page. The guest's browser posts these fields.
-        const state = await checkout.complete(url.pathname === paymentPaths.success, await readForm(req));
+        const state = await checkout.complete(url.pathname === paymentPaths.success, await readForm(req, 65536), url.searchParams.get("t"));
         return page(200, resultPage({ ...state, retry: state.status === "failed" ? retry(state) : null }));
       } catch {
         return page(502, resultPage({ status: "processing" }));

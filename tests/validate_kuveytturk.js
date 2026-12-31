@@ -78,7 +78,7 @@ async function testCheckout() {
   assert.equal(sent.merchantOrderId, "PP123456-1");
   assert.equal(sent.successUrl, "https://hotel.invalid" + paths.success);
   assert.equal(sent.hashData, hashData("496PP123456-1245050https://hotel.invalid" + paths.success +
-    "https://hotel.invalid" + paths.failure + "apitest", "api123"));
+    "https://hotel.invalid" + paths.failure + "?t=" + token + "apitest", "api123"));
   assert.equal(sent.card.cardNumber, card.number);
   assert(!JSON.stringify(db.prepare("SELECT * FROM kt_orders").all()).includes(card.number), "no card in the ledger");
 
@@ -135,6 +135,25 @@ async function testRefusals() {
   await second.start(t2, "full", card, "203.0.113.5");
   assert.equal((await second.complete(false, { Result_MerchantOrderId: "PP444-2", ResponseMessage: "İptal" })).status, "failed");
   assert.equal(declined.calls.filter((c) => c.url === endpoints.TEST.provision).length, 1);
+
+  // The bank may leave out the order number or wrap the reason in XML.
+  const start4 = async () => { await second.start(t2, "full", card, "203.0.113.5"); };
+  const row4 = (id) => db2.prepare("SELECT status, bank_code, bank_message FROM kt_orders WHERE id=?").get(id);
+  const warn = console.warn, notes = [];
+  console.warn = (...args) => notes.push(args.join(" "));
+  try {
+    await start4();
+    const reply = await second.complete(false, { ResponseCode: "IPError", ResponseMessage: "Kart 4111 1111 1111 1111 red", Secret: "x9y8" }, t2);
+    assert.equal(reply.reference, "444");
+    assert.equal(row4("PP444-3").bank_code, "IPError");
+    assert.equal(row4("PP444-3").bank_message, "Kart **** red");
+    await start4();
+    await second.complete(false, { AuthenticationResponse: encodeURIComponent("<R><ResponseCode>HashDataError</ResponseCode><ResponseMessage>Hatalı</ResponseMessage></R>") }, t2);
+    assert.equal(row4("PP444-4").bank_code, "HashDataError");
+    assert.equal((await second.complete(false, { ResponseMessage: "x" }, null)).status, "missing");
+  } finally { console.warn = warn; }
+  assert.match(notes[0], /PP444-3 IPError .*fields: ResponseCode,ResponseMessage,Secret/);
+  assert(!/4111|x9y8/.test(notes.join()), "no posted values in the log");
 
   // A lost provision answer is left for reception, never retried.
   const db3 = new DatabaseSync(":memory:");

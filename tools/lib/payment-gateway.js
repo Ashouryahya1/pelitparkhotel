@@ -82,6 +82,7 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     "CREATE INDEX IF NOT EXISTS kt_orders_token ON kt_orders (token)");
   const findOffer = db.prepare("SELECT * FROM kt_offers WHERE token=?");
   const findOrder = db.prepare("SELECT * FROM kt_orders WHERE id=?");
+  const pendingOrder = db.prepare("SELECT id FROM kt_orders WHERE token=? AND status='pending' ORDER BY rowid DESC LIMIT 1");
   const settled = db.prepare("SELECT * FROM kt_orders WHERE token=? AND status IN ('captured','provisioning','unknown') LIMIT 1");
   const setStatus = db.prepare("UPDATE kt_orders SET status=?, bank_order_id=COALESCE(?, bank_order_id), " +
     "bank_code=?, bank_message=?, updated_at=CURRENT_TIMESTAMP WHERE id=?");
@@ -132,7 +133,8 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     }
     let answer;
     try {
-      answer = await client.startPayment({ merchantOrderId: id, amount: option.now, okUrl, failUrl, ip, card });
+      // The bank does not always post the order number back on a refusal.
+      answer = await client.startPayment({ merchantOrderId: id, amount: option.now, okUrl, failUrl: failUrl + "?t=" + token, ip, card });
     } catch {
       // No money moves before provision, so a lost answer is a plain failure.
       setStatus.run("failed", null, null, "no bank answer", id);
@@ -140,6 +142,7 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     }
     if (answer.status !== "redirect") {
       setStatus.run("failed", null, answer.code, answer.message, id);
+      console.warn("PAYMENT REFUSED at start", id, answer.code, answer.message);
       return { status: "declined", ...about };
     }
     return { status: "redirect", html: answer.html };
@@ -147,8 +150,15 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
 
   // The bank posts the guest back here. Nothing in these fields is trusted on its own:
   // the sale happens only when our signed provision call for the stored amount is approved.
-  async function complete(success, fields) {
-    const id = fields.Result_MerchantOrderId ?? fields.MerchantOrderId;
+  async function complete(success, fields, token = null) {
+    let id = fields.Result_MerchantOrderId ?? fields.MerchantOrderId;
+    const reason = success ? null : refusal(fields);
+    if (!success) {
+      if (!id && /^[\da-f-]{36}$/.test(token || "")) id = pendingOrder.get(token)?.id;
+      // Field names and the bank's short reason only. Never the posted values.
+      console.warn("PAYMENT REFUSED on return", /^PP\d{1,15}-\d$/.test(id) ? id : "unmatched", reason.code, reason.message,
+        "fields:", Object.keys(fields).filter((k) => /^\w{1,40}$/.test(k)).slice(0, 30).join(","));
+    }
     const order = typeof id === "string" && /^PP\d{1,15}-\d$/.test(id) ? findOrder.get(id) : null;
     if (!order) return { status: "missing" };
     const offerRow = findOffer.get(order.token);
@@ -156,7 +166,7 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
       roomPending: !!offerRow.room_pending, order: findOrder.get(id) });
     if (!success) {
       db.prepare("UPDATE kt_orders SET status='failed', bank_code=?, bank_message=?, updated_at=CURRENT_TIMESTAMP " +
-        "WHERE id=? AND status='pending'").run(null, safeText(fields.ResponseMessage), id);
+        "WHERE id=? AND status='pending'").run(reason.code, reason.message, id);
       return reply(findOrder.get(id).status === "captured" ? "paid" : "failed");
     }
     const claimed = db.prepare("UPDATE kt_orders SET status='provisioning', updated_at=CURRENT_TIMESTAMP " +
@@ -185,7 +195,22 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
   return { offer, view, start, complete };
 }
 
-const safeText = (text) => (typeof text === "string" ? text.replace(/[^\p{L}\p{N} .,:;()'/-]/gu, "").slice(0, 160) : null);
+// Long digit runs are masked in case the bank echoes a card or account number.
+const safeText = (text) => (typeof text === "string" && text
+  ? text.replace(/[^\p{L}\p{N} .,:;()'/-]/gu, "").replace(/\d(?:[ -]?\d){7,}/g, "****").slice(0, 160) : null);
+
+// The reason comes either as plain fields or inside a URL-encoded AuthenticationResponse XML.
+function refusal(fields) {
+  const plain = (name) => Object.entries(fields).find(([k]) => k.toLowerCase().replace(/^result_/, "") === name)?.[1];
+  let xml = plain("authenticationresponse") || "";
+  if (/%3c/i.test(xml)) { try { xml = decodeURIComponent(xml.replace(/\+/g, " ")); } catch { xml = ""; } }
+  const tag = (name) => xml.match(new RegExp("<" + name + ">([^<]{1,300})</" + name + ">", "i"))?.[1];
+  const code = plain("responsecode") || tag("ResponseCode");
+  return {
+    code: /^[\w-]{1,40}$/.test(code || "") ? code : null,
+    message: safeText(plain("responsemessage") || plain("errormessage") || tag("ResponseMessage")),
+  };
+}
 
 function luhn(digits) {
   let sum = 0;
