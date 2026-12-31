@@ -591,6 +591,8 @@ async function run() {
     }
     await check("/ar/", 200);
     await check("/tools/lib/booking-config.js", 404);
+    for (const file of ["/rezervasyon-bilgileri.html", "/robots.txt", "/sitemap.xml"]) await check(file, 200);
+    for (const file of ["/package.json", "/README.md", "/CNAME", "/seo.config.json"]) await check(file, 404);
     await check("/api/booking/rates", 403, "https://example.invalid");
     await check("/api/booking/rates", 200);
     for (const path of Object.values(paths)) await check(path, 503);

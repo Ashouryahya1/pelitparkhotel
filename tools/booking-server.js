@@ -16,7 +16,13 @@ const types = {
   ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".webp": "image/webp",
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml",
   ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json",
+  ".xml": "application/xml", ".txt": "text/plain",
 };
+// Public root files that GitHub Pages also serves: the reservation information page,
+// search engine files and site verification pages.
+const rootFiles = new Set(["/styles.css", "/main.js", "/language.js", "/rezervasyon-bilgileri.html", "/robots.txt",
+  "/sitemap.xml", "/sitemap-guides.xml", "/google6071fe846796a234.html", "/yandex_7254ee40d342bb1b.html",
+  "/sales/favicon.ico", "/sales/favicon.svg"]);
 
 // Adds an online payment link to a verified confirmation. The amounts come from the
 // server's own copy of the repriced stay, never from the browser.
@@ -160,7 +166,7 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
     let file = url.pathname;
     if (file.endsWith("/")) file += "index.html";
     if (!/^\/(?:[a-zA-Z0-9_-]+\/)*index\.html$/.test(file) &&
-        !/^\/assets\/[\w./-]+$/.test(file) && !["/styles.css", "/main.js", "/language.js"].includes(file)) return fail(404);
+        !/^\/assets\/[\w./-]+$/.test(file) && !rootFiles.has(file)) return fail(404);
     const type = types[path.extname(file)];
     if (!type || file.includes("/.") || /^\/(tools|tests|outputs|docs|node_modules|data)\//.test(file)) return fail(404);
     try {
