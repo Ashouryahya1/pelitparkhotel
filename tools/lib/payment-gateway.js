@@ -135,8 +135,10 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     try {
       // The bank does not always post the order number back on a refusal.
       answer = await client.startPayment({ merchantOrderId: id, amount: option.now, okUrl, failUrl: failUrl + "?t=" + token, ip, card });
-    } catch {
+    } catch (error) {
       // No money moves before provision, so a lost answer is a plain failure.
+      // Our own error text and the network code only, never the request.
+      console.warn("NO BANK ANSWER at start", id, safeText(error?.message), safeText(error?.cause?.code));
       setStatus.run("failed", null, null, "no bank answer", id);
       return { status: "unavailable", ...about };
     }
@@ -181,8 +183,9 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
         merchantOrderId: id, amount: order.amount, orderId: String(fields.Result_OrderId ?? ""),
         md: fields.Result_MD, okUrl, failUrl,
       });
-    } catch {
+    } catch (error) {
       // The bank may or may not have taken the money. Reception checks the POS portal.
+      console.warn("CHECK POS PORTAL, no provision answer", id, safeText(error?.message), safeText(error?.cause?.code));
       setStatus.run("unknown", null, null, "provision answer missing", id);
       return reply("processing");
     }

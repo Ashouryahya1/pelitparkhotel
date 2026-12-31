@@ -53,11 +53,26 @@ function kuveytTurkClient(config, request = fetch) {
   const customerId = Number(config.customerId);
 
   async function post(url, body) {
-    const response = await request(url, {
+    const signal = AbortSignal.timeout(30000);
+    let response = await request(url, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(30000),
+      body: JSON.stringify(body), redirect: "manual", signal,
     });
-    if (!response.ok) throw new Error("Bank HTTP " + response.status);
+    // The bank's module follows redirects too. Stay on the bank's own HTTPS hosts and
+    // never send the card again: the next request is always a plain GET.
+    for (let hop = 0; hop < 3 && [301, 302, 303].includes(response.status); hop++) {
+      const next = new URL(response.headers.get("location") || "", url);
+      if (next.protocol !== "https:" || !/(^|\.)kuveytturk\.com\.tr$/.test(next.hostname)) {
+        throw new Error("Bank redirect to " + next.hostname);
+      }
+      const cookie = (response.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
+      console.warn("Bank redirect", response.status, next.hostname + next.pathname);
+      response = await request(next.href, { redirect: "manual", signal, headers: cookie ? { cookie } : {} });
+    }
+    if (!response.ok) {
+      const title = (await response.text().catch(() => "")).match(/<title>([^<]{1,120})/i)?.[1];
+      throw new Error("Bank HTTP " + response.status + " " + (safeMessage(title) || ""));
+    }
     return response.text();
   }
 

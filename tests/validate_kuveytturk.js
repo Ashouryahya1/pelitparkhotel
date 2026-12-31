@@ -244,6 +244,31 @@ async function testServer() {
   }
 }
 
+async function testRedirects() {
+  const order = { merchantOrderId: "PP1-1", amount: 100, okUrl: "https://h/ok", failUrl: "https://h/f", ip: "203.0.113.5", card };
+  const via = (location) => {
+    const calls = [];
+    return { calls, client: kuveytTurkClient(config, async (url, init) => {
+      calls.push({ url, init });
+      return calls.length === 1 ? new Response(null, { status: 302, headers: { location, "set-cookie": "s=1; Path=/" } })
+        : new Response("<html><form action='https://acs.invalid'></form></html>");
+    }) };
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const good = via("/boa.virtualpos.services/ThreeD?id=1");
+    assert.equal((await good.client.startPayment(order)).status, "redirect");
+    assert.equal(good.calls[1].init.body, undefined, "the card is sent once only");
+    assert.equal(good.calls[1].init.headers.cookie, "s=1");
+    for (const bad of ["https://evil.invalid/", "http://boatest.kuveytturk.com.tr/", "https://evilkuveytturk.com.tr/"]) {
+      const other = via(bad);
+      await assert.rejects(other.client.startPayment(order), /Bank redirect/);
+      assert.equal(other.calls.length, 1);
+    }
+  } finally { console.warn = warn; }
+}
+
 // The hotel chose to take payment while website bookings still arrive as offers.
 async function testOffers() {
   const bank = fakeBank();
@@ -279,6 +304,7 @@ async function testOffers() {
 
 (async () => {
   await testCheckout();
+  await testRedirects();
   await testOffers();
   await testRefusals();
   await testServer();
