@@ -11,7 +11,7 @@ Pelit Park Hotel, Trabzon’daki konaklamalar için doğrudan rezervasyon sayfas
 | İletişim | info@pelitparkhotel.com · +90 552 151 00 12 |
 | Adres | Üniversite Mh. Akif Saruhan Cd. No:77/1, Ortahisar, Trabzon |
 | Para birimi | TRY · Tutarlar uygulamada kuruş olarak tutulur |
-| Ödeme kanalı | Bankanın barındırdığı 3D Secure ödeme sayfası |
+| Tercih edilen ödeme kanalı | Bankanın barındırdığı 3D Secure ekranı, Kuveyt Türk ile teyit edilecek |
 | Başarılı işlem dönüşü | https://pelitparkhotel.com/api/payments/return/success |
 | Başarısız veya iptal edilen işlem dönüşü | https://pelitparkhotel.com/api/payments/return/failure |
 | Sunucudan sunucuya bildirim | POST https://pelitparkhotel.com/api/payments/webhook |
@@ -20,9 +20,11 @@ Bu adresler ön taslaktır. Kesin adresleri ve gerekiyorsa sabit çıkış IP’
 
 ## Tahsilat seçenekleri
 
-- Misafir ilk gece bedelini öderse, kalan tutarı otele girişte ödeyecek. İlk gecenin indirimler sonrası kesin tutarı belirlenemiyorsa bu seçenek sunulmayacak.
-- Misafir tüm konaklama bedelini tek işlemde ödeyebilecek.
+- [İade edilmez tarife örneğinde](https://pelitparkhotel.com/booking/payment/non-refundable/) yalnızca konaklama tutarının tamamı peşin ödenebilecek.
+- [Esnek tarife örneğinde](https://pelitparkhotel.com/booking/payment/) misafir ilk gece bedeli ile tüm konaklama bedeli arasında seçim yapabilecek. İlk gece ödenirse kalan tutar otele girişte ödenecek. İlk gecenin indirimler sonrası kesin tutarı belirlenemiyorsa bu seçenek sunulmayacak.
 - Tek gecelik rezervasyonlarda iki tutar aynı olacağı için tek ödeme seçeneği yeterli olacak.
+
+Önizlemelerde üç gecelik temsili fiyatlar kullanılır. Seçim rezervasyon talebine eklenmez. Örnek ekranlar ödeme, sipariş veya banka bağlantısı oluşturmaz. Bugünkü doğrudan rezervasyonlarda her iki tarifede de ödeme otelde yapılır.
 
 Kart numarası ve güvenlik kodu otel formunda istenmeyecek. Misafir bankanın sayfasına yönlendirilecek. Bankadan gelen imzalı bildirimi ve işlem sorgusunu sunucuda doğrulayacağız. Sipariş numarası, tutar ve para birimi eşleşmeden ödemeyi kaydetmeyeceğiz. Aynı işlem tekrar bildirildiğinde ikinci bir tahsilat kaydı oluşmayacak. Ödeme ve otel rezervasyonu ayrı takip edilecek.
 

@@ -50,6 +50,12 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   };
   const duration = () => nights(stay.end - stay.start);
   const guestCount = () => people(stay.adult + stay.child);
+  // Keep the booking and any unsent fields in this tab. No quote, dates,
+  // personal data or payment choice crosses into the static example.
+  const previewPath = (lang === "tr" ? "/" : "/" + lang + "/") + "booking/payment/";
+  const previewLink = `<a class="bk-plan-link" href="${previewPath}"
+    target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+    <span>${t("previewPlans")}</span><bdi aria-hidden="true">↗</bdi></a>`;
   page.innerHTML = `
     <div class="bk-top"><div class="bk-wrap">
       <button type="button" data-do="close" aria-label="${t("close")}">${icon("close")}</button>
@@ -87,6 +93,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
             <div class="bk-error" role="alert" hidden></div>
             <div class="bk-pay">
               <div class="bk-total" aria-live="polite"></div>
+              ${previewLink}
               <button type="submit" class="bk-cta"></button>
             </div>
           </form>
@@ -140,7 +147,8 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       ${reason === b.empty ? `<button data-do="in">${icon("cal")}${t("dates")}</button>` : ""}
       ${reason === b.unavailable ? `<button data-bk="retry">${b.retry}</button>` : ""}
       ${lang === "tr" ? notice : ""}
-      <a class="bk-cta" href="${bookingUrl(stay)}">${b.engine}${icon("right")}</a>`);
+      <a class="bk-cta" href="${bookingUrl(stay)}">${b.engine}${icon("right")}</a>
+      ${previewLink}`);
   }
   function policy(offer) {
     return offer.refundable ? b.policy.replace("{d}", offer.days).replace("{p}", offer.penalty) : b.strict;
@@ -195,6 +203,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       <p>${t("withdrawal")}</p>`;
     get(".bk-total").innerHTML = `<span>${t("dueNow")}</span><bdi dir="ltr">0 TRY</bdi>
       <span>${b.total} · ${t("dueArrival")}</span><strong>${money(total)}</strong>`;
+    get(".bk-pay .bk-plan-link").href = previewPath + (refundable === true ? "" : "non-refundable/");
     get(".bk-continue div").innerHTML = `<span>${b.total} · ${duration()}</span><strong>${money(total)}</strong>
       <span>${b.arrivalPay}</span>`;
     get(".bk-preview").hidden = result.live;

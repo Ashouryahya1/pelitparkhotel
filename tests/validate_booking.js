@@ -5,6 +5,42 @@ const { DatabaseSync } = require("node:sqlite");
 const { validStay, hotelDay, offerFor, createProvider, rejectionInfo, matchesReservation } = require("../supabase/functions/_shared/elektra-booking.mjs");
 const { validGuest, bookingService } = require("../supabase/functions/_shared/booking-service.mjs");
 const { splitPayment, hostedGateway, paths } = require("../tools/lib/payment-gateway");
+const { paymentOptions, reviewPlan } = require("../tools/lib/payment-options");
+{
+  const quote = { offer: { total: 8000, refundable: true }, nightlyNet: [2450.50, 2720.25, 2829.25] };
+  const first = { plan: "first_night", currency: "TRY", total: 800000, now: 245050, atHotel: 554950 };
+  const full = { plan: "full", currency: "TRY", total: 800000, now: 800000, atHotel: 0 };
+  assert.deepEqual(paymentOptions(quote, 3, "TRY"), [first, full]);
+  const strict = { ...quote, offer: { ...quote.offer, refundable: false } };
+  assert.deepEqual(paymentOptions(strict, 3, "TRY"), [full]);
+  assert.deepEqual(reviewPlan(strict, strict, 3, "TRY", "full"), full);
+  assert.throws(() => reviewPlan(strict, strict, 3, "TRY", "first_night"), /Unavailable/);
+  assert.throws(() => reviewPlan(quote, strict, 3, "TRY", "full"), /Rate changed/);
+  assert.equal(splitPayment(strict, "arrival").now, 0);
+  for (const refundable of [false, null, undefined, "true", 1]) {
+    const unverified = { ...quote, offer: { ...quote.offer, refundable } };
+    assert.deepEqual(paymentOptions(unverified, 3, "TRY"), [full]);
+    assert.throws(() => splitPayment(unverified, "first_night"), /flexible rate/);
+  }
+  assert.deepEqual(paymentOptions({ offer: quote.offer, nightlyNet: [8000] }, 1, "TRY"), [full]);
+  for (const nightlyNet of [null, [], [2450, 5550], [4000, , 4000], [2800, 3000, 3000],
+    [1000, 7000, 0], [2450.501, 2720.249, 2829.25], [NaN, 3000, 5000], [-1, 7501, 500]]) {
+    const unpriced = { ...quote, nightlyNet };
+    assert.deepEqual(paymentOptions(unpriced, 3, "TRY"), [full]);
+    assert.throws(() => reviewPlan(quote, unpriced, 3, "TRY", "first_night"));
+  }
+  for (const bad of [0, -1, 0.005, "1", NaN, Infinity]) {
+    assert.throws(() => paymentOptions({ offer: { total: bad } }, 3, "TRY"));
+  }
+  assert.throws(() => paymentOptions(quote, 3, "EUR"));
+  assert.throws(() => paymentOptions(quote, 0, "TRY"));
+  assert.throws(() => reviewPlan(quote, quote, 3, "TRY", "arrival"));
+  assert.throws(() => reviewPlan(quote, quote, 3, "TRY", { plan: "full", amount: 1 }));
+  assert.throws(() => reviewPlan(quote, { offer: { total: 8200, refundable: true } }, 3, "TRY", "full"), /Price changed/);
+  assert.throws(() => reviewPlan(quote, { ...quote, nightlyNet: [2500, 2500, 3000] }, 3, "TRY", "first_night"), /Price changed/);
+  assert.deepEqual(reviewPlan(quote, quote, 3, "TRY", "first_night"), first);
+  assert.deepEqual(reviewPlan(quote, quote, 3, "TRY", "full"), full);
+}
 const { normalizeProfile, profileRoutes } = require("../tools/lib/booking-profiles");
 const { createServer } = require("../tools/booking-server");
 const { codes, forLanguage } = require("../assets/stay/labels");
@@ -465,9 +501,11 @@ async function testWebBooking() {
 }
 
 async function testPayments() {
-  const priced = { ...rate, nightlyNet: [55.19, 70.11] };
-  assert.throws(() => splitPayment(rate, "first_night"));
-  assert.throws(() => splitPayment({ ...rate, nightlyNet: [95, 60] }, "first_night"));
+  const flex = { ...rate, offer: { ...rate.offer, refundable: true } };
+  const priced = { ...flex, nightlyNet: [55.19, 70.11] };
+  assert.throws(() => splitPayment(flex, "first_night"));
+  assert.throws(() => splitPayment({ ...flex, nightlyNet: [95, 60] }, "first_night"));
+  assert.throws(() => splitPayment({ ...flex, nightlyNet: [125.30] }, "first_night"));
   assert.deepEqual(splitPayment(priced, "first_night"), { currency: "TRY", total: 12530, now: 5519, atHotel: 7011 });
   assert.equal(splitPayment(rate, "full").now, 12530);
   const db = new DatabaseSync(":memory:");
@@ -478,6 +516,8 @@ async function testPayments() {
     getTransaction: async (orderId) => ({ orderId, status: "captured", transactionId: "demo", currency: "TRY", amount: 5519 }),
   };
   const gateway = hostedGateway(db, bank, "https://hotel.invalid");
+  await assert.rejects(gateway.start("strict", { ...rate, nightlyNet: priced.nightlyNet }, "first_night"), /flexible rate/);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM payment_orders").get().n, 0);
   const { orderId } = await gateway.start("key", priced, "first_night");
   await assert.rejects(gateway.start("key", priced, "first_night"));
   const event = { orderId, eventId: "once", verified: true };

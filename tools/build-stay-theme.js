@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const { ROOT, navigationLanguages, languageForPath, groups } = require("./lib/site-languages");
 const { languageSelector } = require("./lib/language-selector");
 const { applyLinker } = require("./apply-linker");
+const { buildPaymentPreviews } = require("./build-payment-preview");
 const { forLanguage } = require("../assets/stay/labels");
 const { booking } = require("../data/hotel-facts.json");
 const { benefitLine, enhanceSearch, copy: intentCopy } = require("./lib/search-intent");
@@ -207,7 +208,7 @@ for (const file of files(ROOT)) {
       .split(path.sep)
       .join("/")
       .replace(/index\.html$/, "");
-  if (Object.values(routes).includes(route)) continue;
+  if (Object.values(routes).some(booking => route === booking || route.startsWith(booking + "payment/"))) continue;
   const lang = languageForPath(route),
     home = navigationLanguages[lang].home,
     isHome = route === home,
@@ -305,4 +306,5 @@ for (const file of files(ROOT)) {
   count++;
 }
 for (const [code, route] of Object.entries(routes)) bookingEntry(code, route);
+buildPaymentPreviews(asset("payment-preview.css"));
 console.log("Updated " + count + " pages including " + homes + " homepages and built " + Object.keys(routes).length + " booking routes.");

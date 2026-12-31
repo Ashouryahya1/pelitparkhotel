@@ -41,6 +41,33 @@ function visit(dir) {
       continue;
     }
     const $ = cheerio.load(html);
+    const routeLang = languageForPath(route);
+    const planBase = navigationLanguages[routeLang].home + "booking/payment/";
+    if (route === planBase || route === planBase + "non-refundable/") {
+      const flexible = route === planBase;
+      // A separate, scriptless document without the booking or analytics shell.
+      assert.equal($("body[data-payment-preview]").length, 1, route);
+      assert.equal($("html").attr("lang"), routeLang);
+      assert.equal($("script,iframe,form,button,textarea,select,a,input:not([type=radio])").length, 0, route);
+      const csp = $('meta[http-equiv="Content-Security-Policy"]').attr("content");
+      for (const directive of ["default-src", "form-action", "script-src", "connect-src", "base-uri"]) {
+        assert(csp.split(";").map(s => s.trim()).includes(directive + " 'none'"), route);
+      }
+      assert.equal($('input[name="example-plan"]').length, flexible ? 2 : 1);
+      assert.equal($("input[checked]").attr("value"), flexible ? "first_night" : "full");
+      if (!flexible) assert(!html.includes("first_night"));
+      const options = [["full", "800000"]];
+      if (flexible) options.push(["first_night", "245050"]);
+      for (const [plan, now] of options) {
+        assert.equal($("input#" + plan).attr("value"), plan);
+        assert.equal($("label[for=" + plan + "]").length, 1);
+        const meter = $("[data-plan=" + plan + "] meter");
+        assert.equal(meter.attr("max"), "800000");
+        assert.equal(meter.attr("value"), now);
+      }
+      assert(!/https?:|undefined|NaN|sb_(?:publishable|secret)_|data-booking|card-number/i.test(html));
+      continue;
+    }
     assert($("body[data-stay]").length, route);
     const ids = $("[id]")
       .map((_, e) => e.attribs.id)
@@ -201,6 +228,8 @@ const stay = { start, end: start + 2, adult: 2, child: 2, ages: [4, 8] };
 const iso = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
 for (const lang of Object.keys(navigationLanguages)) {
   assert(fs.existsSync(path.join(ROOT, navigationLanguages[lang].home, "booking/index.html")));
+  assert(fs.existsSync(path.join(ROOT, navigationLanguages[lang].home, "booking/payment/index.html")));
+  assert(fs.existsSync(path.join(ROOT, navigationLanguages[lang].home, "booking/payment/non-refundable/index.html")));
   const publicSite = fixture(lang, stay, "https://pelitparkhotel.com/");
   assert.equal(publicSite.dest.href, navigationLanguages[lang].home + "booking/");
   assert.equal(publicSite.dest.dataset.picker, "booking");

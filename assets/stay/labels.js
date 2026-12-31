@@ -2,6 +2,7 @@
 (function (global) {
   const codes = ["tr", "en", "ar", "ka", "ru", "az", "fa", "de"];
   const labels = {
+    previewPlans: "Ödeme seçeneklerini önizle · Örnek|Preview payment options · Example|معاينة خيارات الدفع · مثال فقط|გადახდის ვარიანტები · მაგალითი|Варианты оплаты · Пример|Ödəniş seçimlərinə baxın · Nümunə|پیش‌نمایش روش‌های پرداخت · نمونه|Zahlungsoptionen ansehen · Beispiel",
     bookingGuide: "İşlem rehberi|Booking guide|خطوات الحجز|დაჯავშნის გზამკვლევი|Как забронировать|Rezervasiya qaydası|راهنمای رزرو|Buchungsablauf",
     preInfo: "Ön bilgilendirme|Pre-contract information|معلومات قبل التعاقد|წინასახელშეკრულებო ინფორმაცია|Информация до заключения договора|Müqavilə öncəsi məlumat|اطلاعات پیش از قرارداد|Vorabinformationen",
     saleTerms: "Mesafeli satış sözleşmesi|Distance sales agreement|عقد البيع عن بُعد|დისტანციური გაყიდვის ხელშეკრულება|Договор дистанционной продажи|Məsafədən satış müqaviləsi|قرارداد فروش از راه دور|Fernabsatzvertrag",
