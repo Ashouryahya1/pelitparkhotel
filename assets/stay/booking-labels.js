@@ -1,5 +1,6 @@
 // Same language order as labels.js. Loaded only when a guest opens booking.
 const strings = {
+  recheck: "Bu sayfa açık kaldığı sürece kısa bir süre daha aynı numarayı kontrol edeceğiz. Yeni bir talep göndermeyin.|Keep this page open while we recheck the same reference. Please don’t send a second request.|سيُعاد التحقق من نفس الرقم لفترة قصيرة ما دامت الصفحة مفتوحة. لا ترسل طلبًا آخر.|დატოვეთ გვერდი ღია, სანამ იმავე ნომერს ხელახლა შევამოწმებთ. ნუ გაგზავნით მეორე მოთხოვნას.|Оставьте страницу открытой, пока мы повторно проверяем этот номер. Не отправляйте второй запрос.|Eyni nömrəni yenidən yoxlayarkən səhifəni açıq saxlayın. İkinci sorğu göndərməyin.|تا زمانی که همین شماره را دوباره بررسی می‌کنیم، صفحه را باز نگه دارید. درخواست دیگری نفرستید.|Lassen Sie die Seite geöffnet, während wir dieselbe Nummer erneut prüfen. Bitte senden Sie keine zweite Anfrage.",
   payOnline: "Şimdi çevrim içi öde|Pay online now|ادفع أونلاين الآن|ახლავე გადაიხადეთ ონლაინ|Оплатить онлайн сейчас|İndi onlayn ödə|اکنون آنلاین پرداخت کنید|Jetzt online bezahlen",
   choose: "Odanızı seçin|Choose your room|اختر غرفتك|აირჩიეთ ნომერი|Выберите номер|Otağınızı seçin|اتاقتان را انتخاب کنید|Zimmer wählen",
   economy: "Ekonomik Oda|Economy Double|غرفة اقتصادية|ეკონომ ნომერი|Эконом|Ekonom otaq|اتاق اقتصادی|Economy Doppelzimmer",

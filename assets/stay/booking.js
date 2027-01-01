@@ -1,4 +1,4 @@
-import { bookingLabels, marriageNote } from "./booking-labels.js?v=direct27";
+import { bookingLabels, marriageNote } from "./booking-labels.js?v=direct27b";
 import { bookingDocument, documentMarkup } from "./booking-document.js?v=verified1";
 
 const wa = "https://wa.me/905521510012";
@@ -12,17 +12,22 @@ const notice = `<div class="bk-notice" lang="tr" dir="ltr" role="note"><strong>�
 export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, iso, hasRates, production, today, guestPicker, enterBooking, leaveBooking }) {
   // Only the Supabase browser key belongs here. All hotel credentials stay on the server.
   const payHost = "https://pay.pelitparkhotel.com";
-  const supabase = production;
-  const endpoint = supabase ? "https://dhnstejoddejoyzhfkqi.supabase.co/functions/v1/pelit-web-booking/" : "/api/booking/";
-  const headers = { "Content-Type": "application/json" };
-  if (supabase) headers.apikey = "sb_publishable_SBLolV4sZX8WULS6zYCHzw_uhl2J-nw";
-  async function post(action, input, signal) {
-    const response = await fetch(endpoint + action, {
+  // Only a rate search may fail over. Every quote and its status checks
+  // must use the service which issued the ticket, including after a reprice.
+  const hotelApi = (production ? payHost : "") + "/api/booking/";
+  const secondary = "https://dhnstejoddejoyzhfkqi.supabase.co/functions/v1/pelit-web-booking/";
+  async function post(action, input, signal, backup = false) {
+    const headers = { "Content-Type": "application/json" };
+    if (backup) headers.apikey = "sb_publishable_SBLolV4sZX8WULS6zYCHzw_uhl2J-nw";
+    const response = await fetch((backup ? secondary : hotelApi) + action, {
       method: "POST", headers, body: JSON.stringify(input), cache: "no-store",
       credentials: "omit", referrerPolicy: "strict-origin", redirect: "error", signal,
     });
     if (!response.ok) throw new Error("Booking service unavailable");
-    return response.json();
+    const data = await response.json();
+    if (action === "rates") data.backup = backup;
+    if (action === "confirm" && data.replacement) data.replacement.backup = backup;
+    return data;
   }
   const b = bookingLabels(lang);
   const label = (key) => b[key] || t(key);
@@ -236,7 +241,13 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     const request = pending = new AbortController();
     message(`<p class="bk-loading">${b.loading}</p>`);
     try {
-      const data = await post("rates", input, AbortSignal.any([request.signal, AbortSignal.timeout(16000)]));
+      let data;
+      try {
+        data = await post("rates", input, AbortSignal.any([request.signal, AbortSignal.timeout(10000)]));
+      } catch (error) {
+        if (!production || request.signal.aborted) throw error;
+        data = await post("rates", input, AbortSignal.any([request.signal, AbortSignal.timeout(12000)]), true);
+      }
       if (!request.signal.aborted) showRates(data, force);
     } catch {
       if (!request.signal.aborted) fallback(b.unavailable);
@@ -316,25 +327,25 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       get(".bk-chosen .bk-select")?.focus();
     }
   });
-  // Recover a failed read using only the expiring ticket. Never poll or
-  // resubmit an offer that the server has classified as not booked.
-  function watchRequest(ticket, reference, lead) {
+  // Re-read the original ticket while the page is open. Never resubmit a
+  // creation request or treat an offer number as an active reservation.
+  function watchRequest(ticket, reference, lead, review) {
     const end = Date.now() + 15 * 60000;
     const current = () => page.open && result?.ticket === ticket && !issued && Date.now() < end;
-    let delay = 4000;
+    let delay = review ? 15000 : 4000;
     async function check() {
       if (!current()) return;
       if (!document.hidden) {
         try {
-          const data = await post("status", { ticket }, AbortSignal.timeout(10000));
+          const data = await post("status", { ticket, recheck: true }, AbortSignal.timeout(14000), result.backup);
           if (!current() || data.status === "expired") return;
-          if (data.reference === reference && (data.status === "not_booked" ||
+          if (data.reference === reference && ((!review && data.status === "not_booked") ||
               (data.status === "confirmed" && data.confirmation?.verified === true))) {
             finish(data, lead);
             return;
           }
         } catch { /* Leave the request number and contact link visible. */ }
-        delay = Math.min(delay * 2, 30000);
+        delay = Math.min(delay * 2, 60000);
       }
       if (current()) statusTimer = setTimeout(check, delay);
     }
@@ -356,9 +367,10 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
         <strong>${b.requestNo} <bdi dir="ltr">${data.reference}</bdi></strong>
         <p>${label(selection.room)} · ${guestCount()} · ${dates()}</p>
         <p>${failed ? b.notBookedHelp : b.checkFirst}</p>
+        ${failed && !result.backup ? `<p>${b.recheck}</p>` : ""}
         <a class="bk-cta" href="${wa}?text=${text}" target="_blank" rel="noopener noreferrer">${icon("chat")}${b.reception} · WhatsApp</a>`);
       feedback.querySelector("h3").focus({ preventScroll: true });
-      if (!failed) watchRequest(result.ticket, data.reference, { first: guest.first, last: guest.last });
+      if (!failed || !result.backup) watchRequest(result.ticket, data.reference, { first: guest.first, last: guest.last }, failed);
       return;
     }
     // Optional prepayment on the bank's 3D Secure page. Only a same-site link the server issued.
@@ -425,7 +437,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       data = await post("confirm", {
         ticket: result.ticket, index: result.offers.indexOf(selection), live: result.live,
         ...(result.live ? { guest } : {}),
-      }, AbortSignal.timeout(45000));
+      }, AbortSignal.timeout(45000), result.backup);
     } catch {
       data = { status: result.live ? "unknown" : "unavailable" };
     } finally {

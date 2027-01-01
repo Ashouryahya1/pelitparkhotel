@@ -388,7 +388,7 @@ async function testReadback() {
 async function testNotBooked() {
   const expectedReads = { explicit: 0, flagged: 0, listed: 1, flaggedRow: 1, conflicting: 1, empty: 2, timeoutThenEmpty: 4 };
   for (const [scenario, expected] of Object.entries(expectedReads)) {
-    let writes = 0, reads = 0, posted;
+    let writes = 0, reads = 0, posted, converted = false;
     const provider = createProvider({ hotel: "30560", mode: "key", secret: "test" }, async (url, opts) => {
       if (url.endsWith("/login")) return Response.json({ success: true, jwt: "test" });
       if (url.includes("/price/")) return Response.json([row]);
@@ -402,6 +402,7 @@ async function testNotBooked() {
       }
       assert(url.includes("/reservation-list?"));
       reads++;
+      if (converted) return Response.json([savedRow(posted, 781)]);
       if (scenario === "timeoutThenEmpty" && reads <= 2) throw new Error("timeout");
       if (scenario === "listed") return Response.json([{ ...savedRow(posted, 781), status: "Offer" }]);
       if (scenario === "flaggedRow") return Response.json([{ ...savedRow(posted, 781), "is-offer": true }]);
@@ -421,6 +422,14 @@ async function testNotBooked() {
     assert.deepEqual(await service.status({ ticket }), failure);
     assert.equal(writes, 1);
     assert.equal(reads, expected, scenario);
+    assert.deepEqual(await service.status({ticket, recheck:true, reference:"910"}), failure);
+    converted = true;
+    const promoted = await service.status({ticket, recheck:true, reference:"910"});
+    assert.equal(promoted.status, "confirmed");
+    assert.equal(promoted.reference, "781");
+    assert.equal(promoted.checkoutRate, undefined);
+    assert.equal(promoted.confirmation.verified, true);
+    assert.equal(writes, 1, "rechecking must never create a second request");
   }
   for (const lang of codes) {
     const b = bookingLabels(lang);

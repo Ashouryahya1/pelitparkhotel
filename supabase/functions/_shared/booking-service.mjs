@@ -90,7 +90,7 @@ function bookingService(provider, live = false, store = memoryStore()) {
     try {
       const response = await provider.reserve(stay, fresh, guest, voucherFor(ticket));
       if (response.status === "not_booked" && validReference(response.reference)) {
-        return { status: "not_booked", reference: String(response.reference) };
+        return { status: "not_booked", reference: String(response.reference), index };
       }
       if (response.status === "unknown" && validReference(response.reference)) {
         return { status: "unknown", reference: String(response.reference), index };
@@ -111,21 +111,29 @@ function bookingService(provider, live = false, store = memoryStore()) {
     return publicResult(await store.once(ticket, () => complete(quote, index, guest, ticket)));
   }
   // The browser cannot choose an ElektraWeb ID, voucher, stay or price.
-  // Recheck uncertain responses only. A Teklif is never a queued booking.
+  // An explicit recheck may discover an offer converted at reception. Only
+  // verify the original ID with its original voucher, room and amount.
   async function status(input) {
     const ticket = input?.ticket;
     if (!live || !validTicket(ticket)) return { status: "invalid" };
     const quote = await store.load(ticket);
     if (!quote) return { status: "expired" };
     const saved = await quote.result;
-    if (saved?.status === "confirmed" || saved?.status === "not_booked") return publicResult(saved);
+    if (saved?.status === "confirmed") return publicResult(saved);
+    if (saved?.status === "not_booked") {
+      const rate = Number.isSafeInteger(saved.index) && quote.rates[saved.index];
+      if (input.recheck !== true || !rate || !validReference(saved.reference)) return publicResult(saved);
+      const state = await provider.verify(saved.reference, voucherFor(ticket), quote.stay, rate, 1);
+      if (state !== "confirmed") return publicResult(saved);
+      return publicResult(await store.resolvePending(ticket, saved, confirmed(quote.stay, rate, saved.reference)));
+    }
     if (!["pending", "unknown"].includes(saved?.status) || !validReference(saved.reference) ||
         !Number.isSafeInteger(saved.index) || !quote.rates[saved.index]) return { status: "unknown" };
     const rate = quote.rates[saved.index];
     const state = await provider.verify(saved.reference, voucherFor(ticket), quote.stay, rate);
     if (state !== "confirmed" && state !== "not_booked") return publicResult(saved);
     const outcome = state === "confirmed" ? confirmed(quote.stay, rate, saved.reference)
-      : { status: "not_booked", reference: saved.reference };
+      : { status: "not_booked", reference: saved.reference, index: saved.index };
     return publicResult(await store.resolvePending(ticket, saved, outcome));
   }
   return { search, confirm, status };
