@@ -43,6 +43,10 @@ Both domains keep the booking interface on the hotel site. An unavailable bank c
 
 Direct mode requires a verified active reservation. A Teklif or legacy pending-room link cannot authorize a payment. The server checks bank TLS connectivity before displaying a new link. A successful TLS check alone cannot validate merchant credentials. An ambiguous provision response needs reconciliation in the bank portal before taking further payment.
 
+## Read-only preflight
+
+Run `node tools/check-kuveytturk.js --network` from the same account as the website. This sends a GET to the production payment host with no credentials. An HTTP response proves the TLS connection only. On the registered host, load the existing POS environment from the service's protected configuration and run `node tools/check-kuveytturk.js --verify-merchant`. It makes one signed GetTransactions query for a fresh synthetic merchant order ID, following [Kuveyt Türk’s Postman collection](https://github.com/KuveytTurk/ktpay-postman). It never sends a charge or logs transaction records. A merchant lookup cannot verify 3D Secure or provision. Some merchants may need separate rights to list transactions.
+
 ## Before going live
 
 - Run a small payment with `KT_POS_ENV=TEST`, then one real low-value payment with `PROD`, and check it in the POS portal.
