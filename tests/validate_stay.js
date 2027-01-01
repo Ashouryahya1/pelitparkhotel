@@ -87,12 +87,12 @@ function visit(dir) {
       assert.equal($(selector).length, 1, route + " " + selector);
     }
     assert.equal($("#topbar .language-switcher__list a").length, homeSet.size, route);
-    $("[data-stay-search]").each((_, a) => assert.equal(a.attribs.href, route === navigationLanguages[lang].home + "booking/" ? route : booking.engineUrl, route));
     assert.equal($('#topbar .brand img[src="/assets/logo.png"]').length, 1, route + " original logo");
     assert.equal($('img[src*="oak.svg"]').length, 0, route);
     assert.equal($('.guide-card .pp-post-photo img[loading="lazy"]').length, $(".guide-card").length, route);
     const lang = languageForPath(route);
     const bookingPath = navigationLanguages[lang].home + "booking/";
+    $("[data-stay-search]").each((_, a) => assert.equal(a.attribs.href, route === bookingPath ? route : booking.engineUrl, route));
     assert.equal($("footer .pp-info a[data-direct]").attr("href"), bookingPath, route);
     assert.equal($('a[href="#booking"]').length, 0, route);
     for (const id of sections) {
