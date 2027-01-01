@@ -37,8 +37,7 @@ function publicResult(result) {
 }
 
 function validGuest(guest, stay = { adults: 1, ages: [] }, rate = {}) {
-  return typeof guest?.phone === "string" && /^\+?[\d ()-]{7,25}$/.test(guest.phone) &&
-    /^\d{7,15}$/.test(guest.phone.replace(/\D/g, "")) && !!guestListFor(stay, rate, guest);
+  return !!guestListFor(stay, rate, guest);
 }
 
 // Local previews run in one process. Edge instances use a shared Postgres store.

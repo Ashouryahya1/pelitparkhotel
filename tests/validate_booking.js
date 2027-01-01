@@ -109,7 +109,8 @@ async function testRates() {
     const payload = posted = JSON.parse(opts.body);
     assert.equal(payload["payment-type"], 2);
     assert.equal(payload["total-price"], 125.3);
-    assert.equal(payload["contact-phone"], guest.phone);
+    assert.equal(payload["contact-phone"], "+12025550100");
+    assert.equal(payload["guest-list"][0].phone, payload["contact-phone"]);
     assert.equal(payload["contact-first-name"], guest.first);
     assert.equal(payload["contact-last-name"], guest.last);
     assert.equal(payload["adult-count"], 2);
@@ -156,7 +157,7 @@ async function testRates() {
   assert.equal(a.confirmation.breakfast, false);
   assert.equal(a.confirmation.refundable, false);
   assert(Number.isFinite(Date.parse(a.confirmation.issuedAt)));
-  for (const value of [...Object.values(profile), ...party.childBirthdays]) assert(!JSON.stringify(a).includes(value));
+  for (const value of [...Object.values(profile), "+12025550100", ...party.childBirthdays]) assert(!JSON.stringify(a).includes(value));
   assert.equal(a.payment.now, 0);
   assert.equal(logins, 1);
   assert.equal(writes, 1);
@@ -208,7 +209,7 @@ async function testGuestListCompleteness() {
     assert.equal(body["adult-count"], adults);
     assert.equal(body["contact-first-name"], guest.first);
     assert.equal(body["contact-last-name"], guest.last);
-    assert.equal(body["contact-phone"], guest.phone);
+    assert.equal(body["contact-phone"], "+12025550100");
     assert.equal(body["payment-type"], 2);
     assert(!("nationality" in body || "contact-email" in body));
     for (const key of ["younger-child-count", "elder-child-count", "baby-count"]) {
@@ -216,7 +217,8 @@ async function testGuestListCompleteness() {
     }
     const guests = body["guest-list"];
     assert.equal(guests.length, adults + ages.length);
-    assert.deepEqual(guests[0], { "title-id": title === "mr" ? 0 : 1, name: guest.first, surname: guest.last, birthday: guest.birthday });
+    assert.deepEqual(guests[0], { "title-id": title === "mr" ? 0 : 1, name: guest.first, surname: guest.last,
+      birthday: guest.birthday, phone: body["contact-phone"] });
     assert.equal(body["res-notes"], "Pay at hotel" + (ages.length ? ". Child ages: " + ages.join(", ") : "") +
       (guests.length > 1 ? ". Additional guest details are provisional. Update at check-in." : ""));
     for (let i = 1; i < adults; i++) {
@@ -229,11 +231,40 @@ async function testGuestListCompleteness() {
     }
   }
   // Cached forms can finish the original flow without losing entered names.
-  await provider.reserve(stay, { ...rate, pax: row["pax-count"] }, { ...guest, companions: [companion, child(3)] }, "OLD");
+  await provider.reserve(stay, { ...rate, pax: row["pax-count"] },
+    { ...guest, companions: [{ ...companion, phone: "+12025550199" }, child(3)] }, "OLD");
   const previous = payloads.at(-1);
+  assert.equal(previous["guest-list"][0].phone, "+12025550100");
   assert.deepEqual(previous["guest-list"][1], { "title-id": 1, name: companion.first, surname: companion.last });
   assert.equal(previous["guest-list"][2].name, child(3).first);
   assert.doesNotMatch(previous["res-notes"], /provisional/);
+
+  for (const [phone, expected] of [
+    ["0 (555) 000-00-00", "+905550000000"], ["5550000000", "+905550000000"],
+    ["905550000000", "+905550000000"], ["0090 (0) 555 000 0000", "+905550000000"],
+    ["+٢٠ ١٠٠ ١٢٣ ٤٥٦٧", "+201001234567"], ["۰۰۹۸ ۹۱۲ ۱۲۳ ۴۵۶۷", "+989121234567"],
+    ["+995 (555) 00-00-00", "+995555000000"], ["+39 06 12345678", "+390612345678"],
+    ["+966 50 123 4567", "+966501234567"], ["0044 7700 900123", "+447700900123"],
+  ]) {
+    const contact = { ...guest, phone };
+    assert(validGuest(contact));
+    const result = await provider.reserve({ ...stay, adults: 1, ages: [] }, rate, contact, "PHONE");
+    assert.equal(result.status, "confirmed");
+    const body = payloads.at(-1);
+    assert.equal(body["contact-phone"], expected);
+    assert.equal(body["guest-list"][0].phone, expected);
+    assert(!body["res-notes"].includes(expected));
+    assert(!JSON.stringify(result).includes(expected));
+    assert.equal(contact.phone, phone);
+  }
+  const sentCount = payloads.length;
+  for (const phone of [null, 5550000000, "", "+0000000000", "++905550000000", "0090 5", "0555abc1234567",
+    "+1234567890123456", "01001234567", "+90 555 123 4567\ncomment"]) {
+    assert(!validGuest({ ...guest, phone }));
+    const result = await provider.reserve({ ...stay, adults: 1, ages: [] }, rate, { ...guest, phone }, "BAD");
+    assert.equal(result.status, "invalid");
+  }
+  assert.equal(payloads.length, sentCount);
 }
 
 async function testLeadOnlyBooking() {
@@ -252,19 +283,52 @@ async function testLeadOnlyBooking() {
   const service = bookingService(provider, true);
   const { ticket } = await service.search({ ...stay, ages: [] });
   const input = { live: true, ticket, guest: { ...guest, title: "ms", phone: "+90 555 000 0000" }, index: 0 };
+  assert.equal((await service.confirm({ ...input, guest: { ...input.guest, phone: "+00000000" } })).status, "invalid");
   assert.equal((await service.confirm({ ...input, guest: { ...input.guest, last: "2" } })).status, "invalid");
   const results = await Promise.all([service.confirm(input), service.confirm(input)]);
   assert(results.every(r => r.reference === "4321" && r.payment.now === 0));
   assert.deepEqual(results[0], results[1]);
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0]["guest-list"], [
-    { "title-id": 1, name: guest.first, surname: guest.last, birthday: guest.birthday },
+    { "title-id": 1, name: guest.first, surname: guest.last, birthday: guest.birthday, phone: "+905550000000" },
     { "title-id": 0, name: "Misafir", surname: "2" },
   ]);
   assert.equal(sent[0]["adult-count"], 2);
-  assert.equal(sent[0]["contact-phone"], input.guest.phone);
+  assert.equal(sent[0]["contact-phone"], "+905550000000");
   assert.equal(sent[0]["payment-type"], 2);
   assert.equal(sent[0]["res-notes"], "Pay at hotel. Additional guest details are provisional. Update at check-in.");
+}
+
+async function testPhoneForwarding() {
+  const { hotelBookings } = require("../tools/lib/hotel-bookings");
+  const { bookingHandler } = require("../supabase/functions/pelit-web-booking/http.mjs");
+  const { memoryStore } = require("../supabase/functions/_shared/booking-service.mjs");
+  const store = memoryStore();
+  const sent = [];
+  const provider = createProvider({ hotel: "30560", mode: "key", secret: "example" }, async (url, opts) => {
+    if (url.endsWith("/login")) return Response.json({ success: true, jwt: "fake" });
+    if (url.includes("/price/")) return Response.json([row]);
+    if (url.includes("/reservation-list?")) return Response.json([savedRow(sent.at(-1), 123)]);
+    assert(url.endsWith("/createReservation"));
+    sent.push(JSON.parse(opts.body));
+    return Response.json({ success: true, "reservation-id": 123 });
+  });
+  const service = bookingService(provider, true, store);
+  const proxy = hotelBookings({ request: (url, init) => {
+    const handler = bookingHandler({ service, clientKey: init.headers.apikey, salt: "test", limit: async () => true });
+    return handler(new Request(url, init));
+  } });
+  const { ticket } = await proxy.search(stay);
+  const input = { ticket, live: true, index: 0, guest: { ...party, phone: "٠٥٥٥ ٠٠٠ ٠٠٠٠" } };
+  const result = await proxy.confirm(input);
+  assert.equal(result.status, "confirmed");
+  assert.equal(sent[0]["contact-phone"], "+905550000000");
+  assert.deepEqual(sent[0]["guest-list"].map(person => person.phone), ["+905550000000", undefined, undefined]);
+  assert.deepEqual(await service.confirm(input), result);
+  assert.equal(sent.length, 1);
+  const quote = store.load(ticket);
+  const saved = JSON.stringify([result, quote, await quote.result]);
+  for (const value of [input.guest.phone, "905550000000"]) assert(!saved.includes(value));
 }
 
 async function testConfirmationDocument() {
@@ -576,6 +640,7 @@ async function run() {
   await testRates();
   await testGuestListCompleteness();
   await testLeadOnlyBooking();
+  await testPhoneForwarding();
   await testReadback();
   await testNotBooked();
   await testConfirmationDocument();

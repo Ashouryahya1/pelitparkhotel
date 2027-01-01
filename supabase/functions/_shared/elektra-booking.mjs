@@ -29,9 +29,25 @@ const validName = (v) => typeof v === "string" && v.length <= 60 && /\p{L}/u.tes
 const validBirth = (v) => typeof v === "string" && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(v) &&
   Date.parse(v) <= hotelDay() && new Date(v).toISOString().slice(0, 10) === v;
 
+// ElektraWeb needs the international number on the guest, independently
+// of the reservation contact. Preserve foreign dial codes and trunk digits.
+function guestPhone(value) {
+  if (typeof value !== "string" || value.length > 25) return null;
+  const input = value.trim().replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15));
+  if (!/^\+?[\d ()-]+$/.test(input)) return null;
+  let number = input.replace(/[ ()-]/g, "").replace(/^00/, "+");
+  // Local Turkish mobiles, and landlines with the national prefix.
+  if (/^(?:5\d{9}|0[2-5]\d{9})$/.test(number)) number = "+90" + number.slice(-10);
+  if (!number.startsWith("+")) number = "+" + number;
+  number = number.replace(/^\+900(?=[2-5]\d{9}$)/, "+90");
+  return /^\+[1-9]\d{6,14}$/.test(number) ? number : null;
+}
+
 // ElektraWeb requires one record per person. Only the contact is identified
 // at booking. Reception replaces the numbered records at check-in.
 function guestListFor(stay, rate, guest) {
+  const phone = guestPhone(guest?.phone);
+  if (!phone) return null;
   const count = stay.adults + stay.ages.length;
   // An already-open form can still send fully named companions.
   const named = guest?.companions;
@@ -52,6 +68,7 @@ function guestListFor(stay, rate, guest) {
     const entry = provisional
       ? { "title-id": title, name: "Misafir", surname: String(i + 1) }
       : { "title-id": title, name: person.first.trim(), surname: person.last.trim() };
+    if (i === 0) entry.phone = phone;
     if (i === 0 || child) {
       const birthday = provisional ? birthdays[i - stay.adults] : person.birthday;
       if (!validBirth(birthday)) return null;
@@ -278,7 +295,7 @@ function createProvider(config, request = fetch, onReject = () => {}) {
         "younger-child-count": rate.pax?.["younger-child-count"] ?? 0,
         "baby-count": rate.pax?.["baby-count"] ?? 0,
         "contact-first-name": guest.first.trim(), "contact-last-name": guest.last.trim(),
-        "contact-phone": guest.phone.trim(),
+        "contact-phone": guests[0].phone,
         "voucher-no": voucher, "payment-type": 2, // Hotel API's documented unpaid value.
         "res-notes": "Pay at hotel" + (stay.ages.length ? ". Child ages: " + stay.ages.join(", ") : "") +
           (guests.length > 1 && !guest.companions ? ". Additional guest details are provisional. Update at check-in." : ""),
