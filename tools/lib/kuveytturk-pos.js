@@ -91,7 +91,7 @@ function kuveytTurkClient(config, request = fetch) {
         throw new Error("Bank redirect to " + next.hostname);
       }
       const cookie = (response.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
-      console.warn("Bank redirect", response.status, next.hostname + next.pathname);
+      console.warn("Bank redirect", response.status);
       response = await request(next.href, { redirect: "manual", signal, headers: cookie ? { cookie } : {} });
     }
     if (!response.ok) {

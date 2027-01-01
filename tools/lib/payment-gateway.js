@@ -136,14 +136,13 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
       answer = await client.startPayment({ merchantOrderId: id, amount: option.now, okUrl, failUrl: failUrl + "?t=" + token, ip, card });
     } catch (error) {
       // No money moves before provision, so a lost answer is a plain failure.
-      // Our own error text and the network code only, never the request.
-      console.warn("NO BANK ANSWER at start", id, safeText(error?.message), safeText(error?.cause?.code));
+      console.warn("NO BANK ANSWER at start", id);
       setStatus.run("failed", null, null, "no bank answer", id);
       return { status: "unavailable", ...about };
     }
     if (answer.status !== "redirect") {
-      setStatus.run("failed", null, answer.code, answer.message, id);
-      console.warn("PAYMENT REFUSED at start", id, answer.code, answer.message);
+      setStatus.run("failed", null, bankCode(answer.code), "payment refused", id);
+      console.warn("PAYMENT REFUSED at start", id, bankCode(answer.code));
       return { status: "declined", ...about };
     }
     return { status: "redirect", html: answer.html };
@@ -156,9 +155,7 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     const reason = success ? null : refusal(fields);
     if (!success) {
       if (!id && /^[\da-f-]{36}$/.test(token || "")) id = pendingOrder.get(token)?.id;
-      // Field names and the bank's short reason only. Never the posted values.
-      console.warn("PAYMENT REFUSED on return", /^PP\d{1,15}-\d$/.test(id) ? id : "unmatched", reason.code, reason.message,
-        "fields:", Object.keys(fields).filter((k) => /^\w{1,40}$/.test(k)).slice(0, 30).join(","));
+      // Discard all free text and field names in bank or browser responses.
     }
     const order = typeof id === "string" && /^PP\d{1,15}-\d$/.test(id) ? findOrder.get(id) : null;
     if (!order) return { status: "missing" };
@@ -166,8 +163,9 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     const reply = (status) => ({ status, lang: offerRow.lang, reference: order.reference,
       roomPending: !!offerRow.room_pending, order: findOrder.get(id) });
     if (!success) {
+      console.warn("PAYMENT REFUSED on return", order.id, reason.code);
       db.prepare("UPDATE kt_orders SET status='failed', bank_code=?, bank_message=?, updated_at=CURRENT_TIMESTAMP " +
-        "WHERE id=? AND status='pending'").run(reason.code, reason.message, id);
+        "WHERE id=? AND status='pending'").run(reason.code, "3D Secure refused", id);
       return reply(findOrder.get(id).status === "captured" ? "paid" : "failed");
     }
     if (order.status === "pending" && (offerRow.room_pending || offerRow.expires_at <= now())) {
@@ -188,20 +186,25 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
       });
     } catch (error) {
       // The bank may or may not have taken the money. Reception checks the POS portal.
-      console.warn("CHECK POS PORTAL, no provision answer", id, safeText(error?.message), safeText(error?.cause?.code));
+      console.warn("CHECK POS PORTAL, no provision answer", id);
       setStatus.run("unknown", null, null, "provision answer missing", id);
       return reply("processing");
     }
     setStatus.run(result.approved ? "captured" : "failed", result.approved ? String(fields.Result_OrderId) : null,
-      result.code, result.message, id);
+      bankCode(result.code), result.approved ? "captured" : "provision refused", id);
     return reply(result.approved ? "paid" : "failed");
   }
   return { offer, view, start, complete };
 }
 
-// Long digit runs are masked in case the bank echoes a card or account number.
-const safeText = (text) => (typeof text === "string" && text
-  ? text.replace(/[^\p{L}\p{N} .,:;()'/-]/gu, "").replace(/\d(?:[ -]?\d){7,}/g, "****").slice(0, 160) : null);
+// Only retain known diagnostic codes. Free-form bank messages, callback
+// fields and exception details can contain confidential information.
+function bankCode(code) {
+  if (typeof code !== "string") return null;
+  if (/^\d{2}$/.test(code)) return code;
+  return ["IPError", "HashDataError", "MetaDataNotFound", "InvalidUser", "InvalidMerchant", "InvalidIP"].includes(code)
+    ? code : null;
+}
 
 // The reason comes either as plain fields or inside a URL-encoded AuthenticationResponse XML.
 function refusal(fields) {
@@ -210,10 +213,7 @@ function refusal(fields) {
   if (/%3c/i.test(xml)) { try { xml = decodeURIComponent(xml.replace(/\+/g, " ")); } catch { xml = ""; } }
   const tag = (name) => xml.match(new RegExp("<" + name + ">([^<]{1,300})</" + name + ">", "i"))?.[1];
   const code = plain("responsecode") || tag("ResponseCode");
-  return {
-    code: /^[\w-]{1,40}$/.test(code || "") ? code : null,
-    message: safeText(plain("responsemessage") || plain("errormessage") || tag("ResponseMessage")),
-  };
+  return { code: bankCode(code) };
 }
 
 function luhn(digits) {

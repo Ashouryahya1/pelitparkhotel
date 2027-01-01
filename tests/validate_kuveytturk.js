@@ -121,7 +121,7 @@ async function testRefusals() {
   const row = db.prepare("SELECT status, bank_code, bank_message FROM kt_orders").get();
   assert.equal(row.status, "failed");
   assert.equal(row.bank_code, "MetaDataNotFound");
-  assert(!row.bank_message.includes("<"));
+  assert.equal(row.bank_message, "payment refused");
   assert.equal(checkout.view(token).status, "open", "the guest can try again");
 
   const declined = fakeBank({ approve: false });
@@ -146,14 +146,14 @@ async function testRefusals() {
     const reply = await second.complete(false, { ResponseCode: "IPError", ResponseMessage: "Kart 4111 1111 1111 1111 red", Secret: "x9y8" }, t2);
     assert.equal(reply.reference, "444");
     assert.equal(row4("PP444-3").bank_code, "IPError");
-    assert.equal(row4("PP444-3").bank_message, "Kart **** red");
+    assert.equal(row4("PP444-3").bank_message, "3D Secure refused");
     await start4();
     await second.complete(false, { AuthenticationResponse: encodeURIComponent("<R><ResponseCode>HashDataError</ResponseCode><ResponseMessage>Hatalı</ResponseMessage></R>") }, t2);
     assert.equal(row4("PP444-4").bank_code, "HashDataError");
     assert.equal((await second.complete(false, { ResponseMessage: "x" }, null)).status, "missing");
   } finally { console.warn = warn; }
-  assert.match(notes[0], /PP444-3 IPError .*fields: ResponseCode,ResponseMessage,Secret/);
-  assert(!/4111|x9y8/.test(notes.join()), "no posted values in the log");
+  assert.match(notes[0], /PP444-3 IPError$/);
+  assert(!/4111|x9y8|Kart|Hatalı|Secret|ResponseMessage/.test(notes.join()), "no posted values in the log");
 
   // A lost provision answer is left for reception, never retried.
   const db3 = new DatabaseSync(":memory:");
