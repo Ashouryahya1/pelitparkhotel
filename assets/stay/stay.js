@@ -220,29 +220,14 @@
   } catch {}
   // Use the parameters emitted by the hotel's Rezervasyonal widget.
   // Keep a working link to the original engine if the local service is offline.
-  function bookingUrl(s) {
-    const dest = new URL("https://pelit-park.rezervasyonal.com/");
-    const params = {
-      currency: "TRY",
-      language: lang === "tr" ? "tr" : "en",
-      Checkin: iso(s.start),
-      Checkout: iso(s.end),
-      Adult: String(s.adult),
-    };
-    if (s.child) {
-      params.ChildAges = s.ages.join("+");
-      params.child = String(s.child);
-    }
-    dest.search = new URLSearchParams(params);
-    return dest.toString();
-  }
   const bookingHome = lang === "tr" ? "/" : "/" + lang + "/";
   const bookingPath = bookingHome + "booking/";
   const isBooking = () => location.pathname === bookingPath;
   const directEntry = document.body.dataset?.bookingEntry !== undefined;
+  for (const old of document.querySelectorAll("a[data-hosted]")) old.remove();
   const searchLinks = [...document.links].filter(
     (a) => (a.hostname === "pelit-park.rezervasyonal.com" && a.pathname === "/" && !a.search && !a.hash && !("hosted" in (a.dataset || {}))) ||
-      (a.origin === location.origin && a.pathname === bookingPath && a.hasAttribute("data-direct")),
+      (a.origin === location.origin && a.pathname === bookingPath && (a.hasAttribute("data-direct") || a.hasAttribute("data-stay-search") || a.hasAttribute("data-picker"))),
   );
   const bookingAssets = document.currentScript?.dataset;
   const production = ["https://pelitparkhotel.com", "https://www.pelitparkhotel.com"].includes(location.origin);
@@ -275,18 +260,18 @@
         style.onerror = reject;
       });
       document.head.append(style);
-      bookingLoad = Promise.all([import(bookingAssets.bookingJs), loaded]);
+      bookingLoad = Promise.all([import(bookingAssets.bookingJs.split("?")[0] + "?v=direct27a"), loaded]);
     }
     bookingLoad.then(([module]) => {
       if (!isBooking()) return;
       bookingPage ??= module.bookingPage({
-        stay, lang, t, locale: locale(), icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker,
+        stay, lang, t, locale: locale(), icon, dateLabel, nights, people, iso, hasRates, production, today, guestPicker,
         enterBooking, leaveBooking,
       });
       bookingPage.open(preference);
       preference = undefined;
     }).catch(() => {
-      // Keep the hosted fallback an explicit choice even on a failed asset load.
+      // Keep navigation on the hotel site even if an asset fails to load.
       if (isBooking() && !directEntry) location.replace(bookingPath);
     });
   }
@@ -358,7 +343,7 @@
       el.parentElement.closest("button").setAttribute("aria-label", t("dates") + " " + from + " – " + to);
     }
     for (const el of $$("[data-rate-people]")) el.textContent = people(stay.adult + stay.child);
-    const url = useBooking ? bookingPath : bookingUrl(stay);
+    const url = useBooking ? bookingPath : new URL(bookingPath, location.origin).href;
     for (const anchor of searchLinks) anchor.href = url;
   }
   function updateStay() {

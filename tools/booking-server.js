@@ -58,7 +58,7 @@ async function readForm(req, max = 8192) {
   return Object.fromEntries(new URLSearchParams(raw));
 }
 
-function createServer(service, origin, { checkout = null, trustProxy = false, hosted = false } = {}) {
+function createServer(service, origin, { checkout = null, trustProxy = false } = {}) {
   const allowed = new URL(origin);
   const local = allowed.hostname === "127.0.0.1";
   const profiles = profileRoutes(allowed.origin);
@@ -171,12 +171,7 @@ function createServer(service, origin, { checkout = null, trustProxy = false, ho
         input = JSON.parse(raw);
       } catch { return fail(400); }
       try {
-        // Stale clients must not create an offer while hosted checkout is active.
-        const result = hosted && action === service.confirm ? { status: "unavailable" } : await action(input);
-        if (action === service.search && result.status === "ready") {
-          result.checkout = hosted ? "hosted" : "direct";
-          if (hosted) delete result.ticket;
-        }
+        const result = await action(input);
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify(result));
       } catch { fail(502); }
@@ -227,11 +222,10 @@ if (require.main === module) {
     checkout = kuveytTurkCheckout(new DatabaseSync(file), kuveytTurkClient(pos), origin);
     service = withPayments(service, store, checkout, { available: bankReachable(pos) });
   }
-  const hosted = live && process.env.ELEKTRA_DIRECT_VERIFIED !== "1";
-  const server = createServer(service, origin, { checkout, hosted, trustProxy: process.env.TRUST_PROXY === "1" });
+  const server = createServer(service, origin, { checkout, trustProxy: process.env.TRUST_PROXY === "1" });
   server.listen(port, "127.0.0.1", () => {
-    console.log(origin + "/#booking — " + (hosted ? "Hosted ElektraWeb checkout" : live ? "LIVE bookings" : "Live rates / preview only. No reservations sent.") +
-      (checkout && !hosted ? " Kuveyt Türk configured (" + pos.environment + ")." : " Online payments off."));
+    console.log(origin + "/#booking — " + (live ? "LIVE bookings" : "Live rates / preview only. No reservations sent.") +
+      (checkout ? " Kuveyt Türk configured (" + pos.environment + ")." : " Online payments off."));
   });
 }
 module.exports = { createServer, withPayments };

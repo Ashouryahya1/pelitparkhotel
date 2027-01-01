@@ -34,13 +34,12 @@ Set these in the server's secret manager, never in Git:
 | `BOOKING_MODE` | `live` (payments need real reservations) |
 | `BOOKING_ORIGIN` | `https://pelitparkhotel.com` |
 | `TRUST_PROXY` | `1` when a reverse proxy sets `X-Forwarded-For` |
-| `ELEKTRA_DIRECT_VERIFIED` | Leave unset for hosted checkout. Only set `1` after an unpaid website booking has been verified in the active hotel reservation list and the production POS connection has been validated. |
 
 The ElektraWeb variables from [booking](booking.md) are still required.
 
 ## Verification and availability
 
-The website and payment host use the same Node rates endpoint. The hotel’s hosted booking page handles completion while direct reservations are unavailable. The browser transfers dates and occupancy only. No guest is submitted by this handoff. Use the final price and cancellation conditions on the hotel’s booking page.
+Both domains keep the booking interface on the hotel site. An unavailable bank connection leaves the reservation on the pay-at-hotel path.
 
 Direct mode requires a verified active reservation. A Teklif or legacy pending-room link cannot authorize a payment. The server checks bank TLS connectivity before displaying a new link. A successful TLS check alone cannot validate merchant credentials. An ambiguous provision response needs reconciliation in the bank portal before taking further payment.
 

@@ -184,7 +184,6 @@ function bookingEntry(lang, route) {
   <main>
     <span>Pelit Park Hotel · ${d.city}</span>
     <h1>${d.bookingInfo}</h1>
-    <a href="${booking.engineUrl}" data-hosted>${d.book} · Rezervasyonal ↗</a>
     <a href="tel:+904625020012" dir="ltr">+90 462 502 00 12</a>
     <a href="${home}">Pelit Park Hotel</a>
   </main>
@@ -195,7 +194,7 @@ function bookingEntry(lang, route) {
 `;
   const dirPath = path.join(ROOT, route);
   fs.mkdirSync(dirPath, { recursive: true });
-  fs.writeFileSync(path.join(dirPath, "index.html"), applyLinker(bookingInformation(html, lang, d)));
+  fs.writeFileSync(path.join(dirPath, "index.html"), applyLinker(bookingInformation(html.replaceAll(booking.engineUrl, route), lang, d)));
 }
 
 let count = 0,

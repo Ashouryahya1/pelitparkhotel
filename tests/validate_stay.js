@@ -87,7 +87,7 @@ function visit(dir) {
       assert.equal($(selector).length, 1, route + " " + selector);
     }
     assert.equal($("#topbar .language-switcher__list a").length, homeSet.size, route);
-    $("[data-stay-search]").each((_, a) => assert.equal(a.attribs.href, booking.engineUrl, route));
+    $("[data-stay-search]").each((_, a) => assert.equal(a.attribs.href, route === navigationLanguages[lang].home + "booking/" ? route : booking.engineUrl, route));
     assert.equal($('#topbar .brand img[src="/assets/logo.png"]').length, 1, route + " original logo");
     assert.equal($('img[src*="oak.svg"]').length, 0, route);
     assert.equal($('.guide-card .pp-post-photo img[loading="lazy"]').length, $(".guide-card").length, route);
@@ -103,7 +103,8 @@ function visit(dir) {
       assert.equal($("html").attr("lang"), lang);
       assert.equal($("html").attr("dir"), ["ar", "fa"].includes(lang) ? "rtl" : "ltr");
       assert.equal($('link[rel="canonical"]').attr("href"), "https://pelitparkhotel.com" + bookingPath);
-      assert.equal($("a[data-hosted]").attr("href"), booking.engineUrl);
+      assert.equal($("a[data-hosted]").length, 0);
+      assert.equal($('a[href*="rezervasyonal.com"]').length, 0);
       assert.equal($('meta[http-equiv="refresh"], iframe, form').length, 0);
       for (const [code, info] of Object.entries(navigationLanguages)) {
         assert.equal($('.language-switcher a[lang="' + code + '"]').attr("href"), info.home + "booking/");
@@ -238,16 +239,9 @@ for (const lang of Object.keys(navigationLanguages)) {
   assert(picker.includes('data-child-birth="1"') && !picker.includes("data-age="), lang);
   assert(!picker.includes("undefined") && !picker.includes("{n}"), lang);
   const { dest, find, click } = fixture(lang, stay);
-  assert.equal(dest.origin, new URL(booking.engineUrl).origin);
-  assert.deepEqual(Object.fromEntries(dest.searchParams), {
-    currency: "TRY",
-    language: lang === "tr" ? "tr" : "en",
-    Checkin: iso(start),
-    Checkout: iso(start + 2),
-    Adult: "2",
-    ChildAges: "4+8",
-    child: "2",
-  });
+  assert.equal(dest.origin, "http://127.0.0.1:8000");
+  assert.equal(dest.pathname, navigationLanguages[lang].home + "booking/");
+  assert.equal(dest.search, "");
   click({ do: "in" });
   assert(find("#picker").innerHTML.includes("data-day"));
   click({ do: "guests" });

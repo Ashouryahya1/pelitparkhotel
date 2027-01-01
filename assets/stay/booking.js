@@ -1,4 +1,4 @@
-import { bookingLabels, marriageNote } from "./booking-labels.js?v=hosted27";
+import { bookingLabels, marriageNote } from "./booking-labels.js?v=direct27";
 import { bookingDocument, documentMarkup } from "./booking-document.js?v=verified1";
 
 const wa = "https://wa.me/905521510012";
@@ -9,25 +9,20 @@ const pictures = {
 const sizes = { economy: 15, standard: 20, deluxe: 35, twin: 40, family: 60 };
 const notice = `<div class="bk-notice" lang="tr" dir="ltr" role="note"><strong>Önemli bilgi</strong> ${marriageNote}</div>`;
 
-export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, bookingUrl, iso, hasRates, production, today, guestPicker, enterBooking, leaveBooking }) {
-  // Keep a ticket on the server that issued it. Only a read-only rate
-  // lookup can fall back. Never resubmit a reservation across providers.
-  const paymentOrigin = "https://pay.pelitparkhotel.com";
-  const hotelSite = production || location.origin === paymentOrigin;
-  const endpoint = production ? paymentOrigin + "/api/booking/" : "/api/booking/";
-  const ratesBackup = "https://dhnstejoddejoyzhfkqi.supabase.co/functions/v1/pelit-web-booking/rates";
-  async function post(action, input, signal, backup = false) {
-    if (backup && action !== "rates") throw new Error("Rates only");
-    const headers = { "Content-Type": "application/json" };
-    if (backup) headers.apikey = "sb_publishable_SBLolV4sZX8WULS6zYCHzw_uhl2J-nw";
-    const response = await fetch(backup ? ratesBackup : endpoint + action, {
+export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, people, iso, hasRates, production, today, guestPicker, enterBooking, leaveBooking }) {
+  // Only the Supabase browser key belongs here. All hotel credentials stay on the server.
+  const payHost = "https://pay.pelitparkhotel.com";
+  const supabase = production;
+  const endpoint = supabase ? "https://dhnstejoddejoyzhfkqi.supabase.co/functions/v1/pelit-web-booking/" : "/api/booking/";
+  const headers = { "Content-Type": "application/json" };
+  if (supabase) headers.apikey = "sb_publishable_SBLolV4sZX8WULS6zYCHzw_uhl2J-nw";
+  async function post(action, input, signal) {
+    const response = await fetch(endpoint + action, {
       method: "POST", headers, body: JSON.stringify(input), cache: "no-store",
       credentials: "omit", referrerPolicy: "strict-origin", redirect: "error", signal,
     });
     if (!response.ok) throw new Error("Booking service unavailable");
-    const data = await response.json();
-    if (backup) data.checkout = "hosted";
-    return data;
+    return response.json();
   }
   const b = bookingLabels(lang);
   const label = (key) => b[key] || t(key);
@@ -83,19 +78,6 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
           <div class="bk-list"></div>
         </div>
         <div class="bk-contact">
-          <div class="bk-hosted" hidden>
-            <div class="bk-contact-head">
-              <button type="button" class="bk-change" data-bk="back">${icon("left")}${b.change}</button>
-              <h3>${b.details}</h3>
-            </div>
-            <div class="bk-summary"></div>
-            ${lang === "tr" ? notice : ""}
-            <div class="bk-pay">
-              <div class="bk-total" aria-live="polite"></div>
-              <p class="bk-preview">${b.hostedNote}</p>
-              <a class="bk-cta" rel="noreferrer">${b.engine}${icon("right")}</a>
-            </div>
-          </div>
           <form method="dialog" id="bk-form">
             <div class="bk-contact-head">
               <button type="button" class="bk-change" data-bk="back">${icon("left")}${b.change}</button>
@@ -167,7 +149,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       ${reason === b.empty ? `<button data-do="in">${icon("cal")}${t("dates")}</button>` : ""}
       ${reason === b.unavailable ? `<button data-bk="retry">${b.retry}</button>` : ""}
       ${lang === "tr" ? notice : ""}
-      <a class="bk-cta" href="${bookingUrl(stay)}">${b.engine}${icon("right")}</a>
+      <button type="button" class="bk-cta" data-do="close">${t("close")}</button>
       ${previewLink}`);
   }
   function policy(offer) {
@@ -217,22 +199,16 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
         </button>
       </div>`;
     }).join("");
-    const hosted = hotelSite && result.checkout !== "direct";
-    const panel = get(".bk-hosted");
-    panel.hidden = !hosted;
-    form.hidden = hosted;
-    const summary = hosted ? panel : form;
-    summary.querySelector(".bk-summary").innerHTML = `<div><strong>${label(room)}</strong><span>${duration()}</span></div>
+    get(".bk-summary").innerHTML = `<div><strong>${label(room)}</strong><span>${duration()}</span></div>
       <p>${dates()} · ${guestCount()}</p>
       <p>${breakfast ? b.meal : b.none} · ${policy(selection)}</p>
       <p>${t("withdrawal")}</p>`;
-    if (hosted) panel.querySelector("a").href = bookingUrl(stay);
-    summary.querySelector(".bk-total").innerHTML = `<span>${t("dueNow")}</span><bdi dir="ltr">0 TRY</bdi>
+    get(".bk-total").innerHTML = `<span>${t("dueNow")}</span><bdi dir="ltr">0 TRY</bdi>
       <span>${b.total} · ${t("dueArrival")}</span><strong>${money(total)}</strong>`;
     get(".bk-pay .bk-plan-link").href = previewPath + (refundable === true ? "" : "non-refundable/");
     get(".bk-continue div").innerHTML = `<span>${b.total} · ${duration()}</span><strong>${money(total)}</strong>
       <span>${b.arrivalPay}</span>`;
-    form.querySelector(".bk-preview").hidden = result.live;
+    get(".bk-preview").hidden = result.live;
     get(".bk-pay button").textContent = result.live ? b.confirm : b.test;
     if (focus) get(focus)?.focus({ preventScroll: true });
   }
@@ -260,13 +236,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     const request = pending = new AbortController();
     message(`<p class="bk-loading">${b.loading}</p>`);
     try {
-      let data;
-      try {
-        data = await post("rates", input, AbortSignal.any([request.signal, AbortSignal.timeout(9000)]));
-      } catch (error) {
-        if (!production || request.signal.aborted) throw error;
-        data = await post("rates", input, AbortSignal.any([request.signal, AbortSignal.timeout(10000)]), true);
-      }
+      const data = await post("rates", input, AbortSignal.any([request.signal, AbortSignal.timeout(16000)]));
       if (!request.signal.aborted) showRates(data, force);
     } catch {
       if (!request.signal.aborted) fallback(b.unavailable);
@@ -340,7 +310,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       refresh();
     } else if (bk === "continue") {
       step(true);
-      (form.hidden ? get(".bk-hosted a") : form.querySelector("input:invalid"))?.focus({ preventScroll: true });
+      form.querySelector("input:invalid")?.focus({ preventScroll: true });
     } else if (bk === "back") {
       step(false);
       get(".bk-chosen .bk-select")?.focus();
@@ -392,7 +362,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
       return;
     }
     // Optional prepayment on the bank's 3D Secure page. Only a same-site link the server issued.
-    const payUrl = ok && /^\/api\/payments\/pay\?token=[\da-f-]{36}$/.test(data.onlinePayment?.url || "") ? (production ? paymentOrigin : "") + data.onlinePayment.url : "";
+    const payUrl = ok && /^\/api\/payments\/pay\?token=[\da-f-]{36}$/.test(data.onlinePayment?.url || "") ? (production ? payHost : "") + data.onlinePayment.url : "";
     const payLink = payUrl ? `<a class="bk-cta bk-pay-online" href="${payUrl}">${icon("check")}${b.payOnline}</a>` : "";
     if (ok) {
       // Keep the verified reference visible even if document formatting fails.
@@ -425,7 +395,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!result || !selection || form.hidden || submitting || completed || flow.hidden) return;
+    if (!result || !selection || submitting || completed || flow.hidden) return;
     if (!agreement.checked) return agreement.reportValidity();
     if (needsBirthdays()) return guestPicker();
     const guest = Object.fromEntries(new FormData(form));

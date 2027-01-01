@@ -305,11 +305,11 @@ async function testOffers() {
   db.close();
 }
 
-async function testHosted() {
+async function testBookingOrigins() {
   let creates = 0;
   const origin = "https://pay.pelitparkhotel.com";
   const server = createServer({ search:async()=>({status:"ready",live:true,ticket:"internal",offers:[]}),
-    confirm:async()=>{creates++;return {status:"unknown"};} }, origin, {hosted:true});
+    confirm:async()=>{creates++;return {status:"unknown"};} }, origin);
   await new Promise(r=>server.listen(0,"127.0.0.1",r));
   const call = (action, site, method="POST") => new Promise((resolve,reject)=>{
     const req=http.request({agent:false,host:"127.0.0.1",port:server.address().port,path:"/api/booking/"+action,method,
@@ -324,10 +324,11 @@ async function testHosted() {
     assert.equal((await call("rates",site,"OPTIONS")).code,204);
     const result=await call("rates",site);
     assert.equal(result.allow,site);
-    assert.equal(result.body.checkout,"hosted");
-    assert.equal(result.body.ticket,undefined);
-    assert.equal((await call("confirm",site)).body.status,"unavailable");
+    assert.equal(result.body.ticket,"internal");
+    assert.equal((await call("confirm","https://bad.invalid")).code,403);
     assert.equal(creates,0);
+    assert.equal((await call("confirm",site)).body.status,"unknown");
+    assert.equal(creates,1);
   } finally {server.close()}
 }
 
@@ -335,7 +336,7 @@ async function testHosted() {
   await testCheckout();
   await testRedirects();
   await testOffers();
-  await testHosted();
+  await testBookingOrigins();
   await testRefusals();
   await testServer();
   console.log("Verified Kuveyt Türk hashes, 3D Secure start, provision, replays, refusals and the card page.");
