@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const { DatabaseSync } = require("node:sqlite");
-const { hashData, kuveytTurkConfig, kuveytTurkClient, endpoints } = require("../tools/lib/kuveytturk-pos");
+const { bankReachable, hashData, kuveytTurkConfig, kuveytTurkClient, endpoints } = require("../tools/lib/kuveytturk-pos");
 const { kuveytTurkCheckout, validCard, paths } = require("../tools/lib/payment-gateway");
 const { createServer, withPayments } = require("../tools/booking-server");
 const { payForm, resultPage } = require("../tools/lib/payment-pages");
@@ -182,22 +182,25 @@ async function testServer() {
   const checkout = kuveytTurkCheckout(db, kuveytTurkClient(config, bank.request), origin);
   const stay = { from: "2027-03-01", to: "2027-03-04", adults: 2, ages: [], lang: "tr" };
   const rate = { offer: { total: 8000, refundable: true }, nightlyNet: [2450.50, 2720.25, 2829.25] };
-  const store = { load: async () => ({ stay, rates: [rate] }) };
+  const saved = { status: "confirmed", reference: "987654", confirmation: { verified: true }, checkoutRate: rate };
+  const store = { load: async () => ({ stay, rates: [{ offer: { total: 7 } }, rate], result: Promise.resolve(saved) }) };
   const service = withPayments({
     search: async () => ({ status: "ready" }),
     confirm: async (input) => input.ticket === "bad" ? { status: "unknown" }
-      : { status: "confirmed", reference: "987654", confirmation: { verified: true } },
-    status: async () => ({ status: "unknown" }),
+      : { status: "confirmed", reference: "987654", confirmation: { verified: true }, payment: { total: 800000 } },
+    status: async () => ({ status: "confirmed", reference: "987654", confirmation: { verified: true }, payment: { total: 800000 } }),
   }, store, checkout);
   assert.equal((await service.confirm({ ticket: "bad", index: 0 })).onlinePayment, undefined);
   const confirmed = await service.confirm({ ticket: "t", index: 0 });
   assert.match(confirmed.onlinePayment.url, /^\/api\/payments\/pay\?token=[\da-f-]{36}$/);
 
+  assert.deepEqual((await service.status({ ticket: "t" })).onlinePayment, confirmed.onlinePayment);
+  assert.equal(checkout.view(confirmed.onlinePayment.url.split("=")[1]).options[0].total, 800000);
   const server = createServer(service, origin, { checkout });
   await new Promise((r) => server.listen(port, "127.0.0.1", r));
   async function call(method, path, body, headers = {}) {
     return new Promise((resolve, reject) => {
-      const request = http.request({ host: "127.0.0.1", port, path, method,
+      const request = http.request({ host: "127.0.0.1", port, path, method, agent: false,
         headers: { host: "127.0.0.1:" + port, ...headers } }, (res) => {
         let text = "";
         res.setEncoding("utf8");
@@ -269,43 +272,70 @@ async function testRedirects() {
   } finally { console.warn = warn; }
 }
 
-// The hotel chose to take payment while website bookings still arrive as offers.
 async function testOffers() {
   const bank = fakeBank();
-  const checkout = kuveytTurkCheckout(new DatabaseSync(":memory:"), kuveytTurkClient(config, bank.request), "https://hotel.invalid");
-  const stay = { from: "2027-03-01", to: "2027-03-02", adults: 1, ages: [], lang: "tr" };
-  const store = { load: async () => ({ stay, rates: [{ offer: { total: 2000, refundable: false }, nightlyNet: [2000] }] }) };
-  const service = { confirm: async ({ status }) => ({ status, ...(status === "declined" ? {} : { reference: "4321" }) }) };
-  assert.equal((await withPayments(service, store, checkout).confirm({ status: "not_booked", index: 0 })).onlinePayment, undefined, "off by default");
-  const open = withPayments(service, store, checkout, { payOffers: true });
-  for (const status of ["unknown", "declined"]) {
-    assert.equal((await open.confirm({ status, index: 0 })).onlinePayment, undefined, status + " is never payable");
+  const db = new DatabaseSync(":memory:");
+  let clock = Date.now();
+  const checkout = kuveytTurkCheckout(db, kuveytTurkClient(config, bank.request), "https://hotel.invalid", () => clock);
+  const service = { confirm: async ({ status }) => ({ status, reference: "4321" }) };
+  const open = withPayments(service, {}, checkout, { payOffers: true });
+  for (const status of ["unknown","declined","not_booked","confirmed"]) {
+    assert.equal((await open.confirm({ status, index: 0 })).onlinePayment, undefined);
   }
-  const result = await open.confirm({ status: "not_booked", index: 0 });
-  assert.equal(result.status, "not_booked", "an offer is never shown as confirmed");
-  const token = result.onlinePayment.url.split("token=")[1];
-  const state = checkout.view(token);
-  assert.equal(state.roomPending, true);
-  assert.match(payForm(state, { token }), /henüz kesinleşmedi.*iade ederiz/s);
-  assert.equal((await checkout.start(token, "full", card, "203.0.113.5")).status, "redirect");
-  const warn = console.warn, notes = [];
-  console.warn = (...args) => notes.push(args.join(" "));
-  let paid;
-  try { paid = await checkout.complete(true, { Result_MerchantOrderId: "PP4321-1", Result_OrderId: "5", Result_MD: "m" }); }
-  finally { console.warn = warn; }
-  assert.equal(paid.status, "paid");
-  assert.match(notes.join(), /ROOM NOT CONFIRMED.*4321/);
-  assert.match(resultPage(paid), /Ödemeniz alındı.*henüz kesinleşmedi/s);
-  for (const status of ["expired", "limit", "failed"]) {
-    const page = resultPage({ status, lang: "tr", reference: "4321", roomPending: true });
-    assert(!/Rezervasyonunuz geçerli|otelde yap/.test(page), status + " must not promise a room");
+  assert.equal(checkout.offer("4321","tr",options,true), null);
+  for (const id of ["4322","4323"]) {
+    const token = checkout.offer(id,"tr",options);
+    assert.equal((await checkout.start(token,"full",card,"203.0.113.5")).status,"redirect");
+    if (id === "4322") db.prepare("UPDATE kt_offers SET room_pending=1 WHERE token=?").run(token);
+    else clock += 61 * 60000;
+    assert.equal(checkout.view(token).status, "expired");
+    assert.equal((await checkout.complete(true, { Result_MerchantOrderId: "PP" + id + "-1", Result_OrderId:"7", Result_MD:"m" })).status,"expired");
   }
+  assert.equal(bank.calls.length,2,"no provision for an expired or pending room");
+  const { EventEmitter } = require("node:events");
+  const offline = bankReachable(config, () => {
+    const sock = new EventEmitter();
+    sock.destroy = () => {};
+    queueMicrotask(() => sock.emit("error", new Error("timeout")));
+    return sock;
+  });
+  assert.equal(await offline(),false);
+  const uncertain = kuveytTurkClient(config, async () => Response.json({ResponseCode:"00", MerchantOrderId:"other"}));
+  await assert.rejects(uncertain.provision({merchantOrderId:"PP123-1", amount:1200, orderId:"8", md:"abc"}),/Unverified/);
+  db.close();
+}
+
+async function testHosted() {
+  let creates = 0;
+  const origin = "https://pay.pelitparkhotel.com";
+  const server = createServer({ search:async()=>({status:"ready",live:true,ticket:"internal",offers:[]}),
+    confirm:async()=>{creates++;return {status:"unknown"};} }, origin, {hosted:true});
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  const call = (action, site, method="POST") => new Promise((resolve,reject)=>{
+    const req=http.request({agent:false,host:"127.0.0.1",port:server.address().port,path:"/api/booking/"+action,method,
+      headers:{host:new URL(origin).host,origin:site,"content-type":"application/json"}}, res=>{
+      let body=""; res.on("data",s=>body+=s); res.on("end",()=>resolve({code:res.statusCode,allow:res.headers["access-control-allow-origin"],body:body&&JSON.parse(body)}));
+    });
+    req.on("error",reject);req.end(method==="POST"?"{}":undefined);
+  });
+  try {
+    const site="https://pelitparkhotel.com";
+    assert.equal((await call("rates","https://bad.invalid")).code,403);
+    assert.equal((await call("rates",site,"OPTIONS")).code,204);
+    const result=await call("rates",site);
+    assert.equal(result.allow,site);
+    assert.equal(result.body.checkout,"hosted");
+    assert.equal(result.body.ticket,undefined);
+    assert.equal((await call("confirm",site)).body.status,"unavailable");
+    assert.equal(creates,0);
+  } finally {server.close()}
 }
 
 (async () => {
   await testCheckout();
   await testRedirects();
   await testOffers();
+  await testHosted();
   await testRefusals();
   await testServer();
   console.log("Verified Kuveyt Türk hashes, 3D Secure start, provision, replays, refusals and the card page.");

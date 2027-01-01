@@ -12,7 +12,8 @@ function confirmed(stay, rate, reference) {
     verified: true, issuedAt: new Date().toISOString(), from: stay.from, to: stay.to,
     adults: stay.adults, children: stay.ages.length, room, breakfast, refundable, days, penalty,
   };
-  return { status: "confirmed", reference: String(reference), payment: splitPayment(rate, "arrival"), confirmation };
+  const checkoutRate = { offer: { total: rate.offer.total, refundable }, nightlyNet: rate.nightlyNet };
+  return { status: "confirmed", reference: String(reference), checkoutRate, payment: splitPayment(rate, "arrival"), confirmation };
 }
 
 function publicResult(result) {
@@ -23,7 +24,8 @@ function publicResult(result) {
     const status = result.status === "not_booked" ? "not_booked" : "unknown";
     return validReference(result.reference) ? { status, reference: String(result.reference) } : { status };
   }
-  return result;
+  const { checkoutRate, ...visible } = result;
+  return visible;
 }
 
 function validGuest(guest, stay = { adults: 1, ages: [] }, rate = {}) {

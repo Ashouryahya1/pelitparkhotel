@@ -8,7 +8,7 @@ const { bookingService, memoryStore } = require("../supabase/functions/_shared/b
 const { profileRoutes } = require("./lib/booking-profiles");
 const { paths: paymentPaths, kuveytTurkCheckout } = require("./lib/payment-gateway");
 const { paymentOptions } = require("./lib/payment-options");
-const { kuveytTurkConfig, kuveytTurkClient } = require("./lib/kuveytturk-pos");
+const { kuveytTurkConfig, kuveytTurkClient, bankReachable } = require("./lib/kuveytturk-pos");
 const { payForm, resultPage } = require("./lib/payment-pages");
 
 const root = path.resolve(__dirname, "..");
@@ -24,29 +24,28 @@ const rootFiles = new Set(["/styles.css", "/main.js", "/language.js", "/rezervas
   "/sitemap.xml", "/sitemap-guides.xml", "/google6071fe846796a234.html", "/yandex_7254ee40d342bb1b.html",
   "/sales/favicon.ico", "/sales/favicon.svg"]);
 
-// Adds an online payment link to a verified confirmation. With payOffers the hotel also
-// accepts payment for an ElektraWeb offer (Teklif) that reception still has to confirm. The amounts come from the
-// server's own copy of the repriced stay, never from the browser.
-function withPayments(service, store, checkout, { payOffers = false } = {}) {
-  const nightsOf = (stay) => Math.round((Date.parse(stay.to) - Date.parse(stay.from)) / 86400000);
-  async function confirm(input) {
-    const result = await service.confirm(input);
-    const booked = result?.status === "confirmed" && result.confirmation?.verified === true;
-    const pending = payOffers && result?.status === "not_booked" && !!result.reference;
-    if (!booked && !pending) return result;
+// Use the first verified server result on both initial and delayed confirmation.
+// A replay can present a different selection index. It must not reprice the room.
+function withPayments(service, store, checkout, { available = async () => true } = {}) {
+  const attach = (perform) => async (input) => {
+    const result = await perform(input);
+    if (result?.status !== "confirmed" || result.confirmation?.verified !== true) return result;
     try {
       const quote = await store.load(input.ticket);
-      const rate = quote?.rates?.[input.index];
-      if (!rate) return result;
-      const options = paymentOptions(rate, nightsOf(quote.stay), "TRY");
-      const token = checkout.offer(result.reference, quote.stay.lang || "tr", options, pending);
+      const saved = await quote?.result;
+      if (!saved?.checkoutRate || saved.status !== "confirmed" || saved.reference !== result.reference ||
+          saved.confirmation?.verified !== true || !await available()) return result;
+      const nights = (Date.parse(quote.stay.to) - Date.parse(quote.stay.from)) / 86400000;
+      const options = paymentOptions(saved.checkoutRate, nights, "TRY");
+      if (options.some(o => o.total !== result.payment?.total)) return result;
+      const token = checkout.offer(result.reference, quote.stay.lang || "tr", options);
       return token ? { ...result, onlinePayment: { url: paymentPaths.pay + "?token=" + token } } : result;
     } catch {
-      // Payment is optional. The reservation stands with payment at the hotel.
+      // A bank outage does not undo an already verified reservation.
       return result;
     }
-  }
-  return { ...service, confirm };
+  };
+  return { ...service, confirm: attach(service.confirm), status: attach(service.status) };
 }
 
 async function readForm(req, max = 8192) {
@@ -59,7 +58,7 @@ async function readForm(req, max = 8192) {
   return Object.fromEntries(new URLSearchParams(raw));
 }
 
-function createServer(service, origin, { checkout = null, trustProxy = false } = {}) {
+function createServer(service, origin, { checkout = null, trustProxy = false, hosted = false } = {}) {
   const allowed = new URL(origin);
   const local = allowed.hostname === "127.0.0.1";
   const profiles = profileRoutes(allowed.origin);
@@ -137,7 +136,19 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
       }
     }
     if (url.pathname.startsWith("/api/booking/")) {
-      if (req.method !== "POST" || req.headers.origin !== allowed.origin ||
+      // Only booking JSON is shared with the two hotel origins. The hosted
+      // bank form, profiles and payment start stay on their original origin.
+      const from = req.headers.origin;
+      if (from !== allowed.origin) {
+        if (allowed.origin !== "https://pay.pelitparkhotel.com" ||
+            !["https://pelitparkhotel.com", "https://www.pelitparkhotel.com"].includes(from)) return fail(403);
+        res.setHeader("Access-Control-Allow-Origin", from);
+        res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Methods", "POST");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        if (req.method === "OPTIONS") return fail(204);
+      }
+      if (req.method !== "POST" ||
           req.headers["content-type"]?.split(";")[0] !== "application/json") return fail(403);
       const action = {
         "/api/booking/rates": service.search, "/api/booking/confirm": service.confirm, "/api/booking/status": service.status,
@@ -160,7 +171,12 @@ function createServer(service, origin, { checkout = null, trustProxy = false } =
         input = JSON.parse(raw);
       } catch { return fail(400); }
       try {
-        const result = await action(input);
+        // Stale clients must not create an offer while hosted checkout is active.
+        const result = hosted && action === service.confirm ? { status: "unavailable" } : await action(input);
+        if (action === service.search && result.status === "ready") {
+          result.checkout = hosted ? "hosted" : "direct";
+          if (hosted) delete result.ticket;
+        }
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify(result));
       } catch { fail(502); }
@@ -209,12 +225,13 @@ if (require.main === module) {
     }
     const { DatabaseSync } = require("node:sqlite");
     checkout = kuveytTurkCheckout(new DatabaseSync(file), kuveytTurkClient(pos), origin);
-    service = withPayments(service, store, checkout, { payOffers: process.env.PAY_OFFERS === "1" });
+    service = withPayments(service, store, checkout, { available: bankReachable(pos) });
   }
-  const server = createServer(service, origin, { checkout, trustProxy: process.env.TRUST_PROXY === "1" });
+  const hosted = live && process.env.ELEKTRA_DIRECT_VERIFIED !== "1";
+  const server = createServer(service, origin, { checkout, hosted, trustProxy: process.env.TRUST_PROXY === "1" });
   server.listen(port, "127.0.0.1", () => {
-    console.log(origin + "/#booking — " + (live ? "LIVE bookings" : "Live rates / preview only. No reservations sent.") +
-      (checkout ? " Kuveyt Türk payments ON (" + pos.environment + ")." : " Online payments off."));
+    console.log(origin + "/#booking — " + (hosted ? "Hosted ElektraWeb checkout" : live ? "LIVE bookings" : "Live rates / preview only. No reservations sent.") +
+      (checkout && !hosted ? " Kuveyt Türk configured (" + pos.environment + ")." : " Online payments off."));
   });
 }
 module.exports = { createServer, withPayments };

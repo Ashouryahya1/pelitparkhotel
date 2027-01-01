@@ -34,15 +34,15 @@ Set these in the server's secret manager, never in Git:
 | `BOOKING_MODE` | `live` (payments need real reservations) |
 | `BOOKING_ORIGIN` | `https://pelitparkhotel.com` |
 | `TRUST_PROXY` | `1` when a reverse proxy sets `X-Forwarded-For` |
-| `PAY_OFFERS` | `1` lets guests pay when ElektraWeb returned an offer (Teklif). Leave it out to allow payment only for verified reservations |
+| `ELEKTRA_DIRECT_VERIFIED` | Leave unset for hosted checkout. Only set `1` after an unpaid website booking has been verified in the active hotel reservation list and the production POS connection has been validated. |
 
 The ElektraWeb variables from [booking](booking.md) are still required.
 
-## Paying for an offer (Teklif)
+## Verification and availability
 
-Website bookings currently arrive in ElektraWeb as offers. With `PAY_OFFERS=1` the guest can still pay. The booking, card and result pages say in all cases that the room is not confirmed yet and that the hotel refunds the full amount if it can't confirm. An offer does not show that the room is held.
+The website and payment host use the same Node rates endpoint. The hotel’s hosted booking page handles completion while direct reservations are unavailable. The browser transfers dates and occupancy only. No guest is submitted by this handoff. Use the final price and cancellation conditions on the hotel’s booking page.
 
-Reception must turn each paid offer into a reservation, or refund it in the POS portal. The bank's order number is `PP<ElektraWeb number>-<attempt>`. The server log has a `PAID, ROOM NOT CONFIRMED` line for each one: `journalctl -u pelitpark | grep "ROOM NOT CONFIRMED"`. Remove `PAY_OFFERS` once bookings arrive as reservations.
+Direct mode requires a verified active reservation. A Teklif or legacy pending-room link cannot authorize a payment. The server checks bank TLS connectivity before displaying a new link. A successful TLS check alone cannot validate merchant credentials. An ambiguous provision response needs reconciliation in the bank portal before taking further payment.
 
 ## Before going live
 

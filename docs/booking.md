@@ -1,6 +1,8 @@
 # Pelit Park Hotel booking
 
-GitHub Pages serves the website. On the hotel's HTTPS domain, the eight language versions use the `pelit-web-booking` Supabase Edge Function. The browser uses a publishable Supabase client key. ElektraWeb credentials stay on the server.
+GitHub Pages serves the eight language versions. The site reads rates from the payment host, with the Supabase Edge Function as a read-only fallback. Only the two hotel web origins can call the Node booking API across origins. Card submission stays on the payment host.
+
+The current live mode sends guests to the official ElektraWeb booking page with dates and occupancy. Guests select their room and tariff there and see the final conditions before confirming. An ID from the direct API has repeatedly represented a Teklif. Keep ELEKTRA_DIRECT_VERIFIED unset until an unpaid test is confirmed in the active reservation list and POS connectivity is verified. Older versions of the form may still be using Supabase during cache expiry.
 
 ## Production
 

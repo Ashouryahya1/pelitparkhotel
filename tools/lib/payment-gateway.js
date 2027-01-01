@@ -87,11 +87,10 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
   const setStatus = db.prepare("UPDATE kt_orders SET status=?, bank_order_id=COALESCE(?, bank_order_id), " +
     "bank_code=?, bank_message=?, updated_at=CURRENT_TIMESTAMP WHERE id=?");
 
-  // Called once a reservation is verified, or for an ElektraWeb offer (Teklif) when the
-  // hotel allows it. roomPending keeps every page honest: the room is not confirmed yet.
-  // Repeats return the same token.
+  // Only a verified booking may receive a link. Keep the database flag for
+  // older links and for displaying an already captured historical payment.
   function offer(reference, lang, options, roomPending = false) {
-    if (!/^[1-9]\d{0,14}$/.test(reference) || !Array.isArray(options) || !options.length) return null;
+    if (roomPending || !/^[1-9]\d{0,14}$/.test(reference) || !Array.isArray(options) || !options.length) return null;
     const plans = options.filter((o) => ["first_night", "full"].includes(o.plan) &&
       o.currency === "TRY" && Number.isSafeInteger(o.now) && o.now > 0);
     if (!plans.length) return null;
@@ -106,7 +105,7 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     const paid = settled.get(token);
     const result = { reference: row.reference, lang: row.lang, options: JSON.parse(row.options), roomPending: !!row.room_pending };
     if (paid) return { ...result, status: paid.status === "captured" ? "paid" : "processing", order: paid };
-    if (row.expires_at < now()) return { ...result, status: "expired" };
+    if (row.room_pending || row.expires_at <= now()) return { ...result, status: "expired" };
     return { ...result, status: "open" };
   }
 
@@ -171,6 +170,10 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
         "WHERE id=? AND status='pending'").run(reason.code, reason.message, id);
       return reply(findOrder.get(id).status === "captured" ? "paid" : "failed");
     }
+    if (order.status === "pending" && (offerRow.room_pending || offerRow.expires_at <= now())) {
+      db.prepare("UPDATE kt_orders SET status='superseded', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").run(id);
+      return reply("expired");
+    }
     const claimed = db.prepare("UPDATE kt_orders SET status='provisioning', updated_at=CURRENT_TIMESTAMP " +
       "WHERE id=? AND status='pending'").run(id).changes;
     if (!claimed) {
@@ -191,8 +194,6 @@ function kuveytTurkCheckout(db, client, origin, now = Date.now) {
     }
     setStatus.run(result.approved ? "captured" : "failed", result.approved ? String(fields.Result_OrderId) : null,
       result.code, result.message, id);
-    // Reference only, no guest or card data. Reception must turn this offer into a booking.
-    if (result.approved && offerRow.room_pending) console.warn("PAID, ROOM NOT CONFIRMED: ElektraWeb offer", order.reference);
     return reply(result.approved ? "paid" : "failed");
   }
   return { offer, view, start, complete };

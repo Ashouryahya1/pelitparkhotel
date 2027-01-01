@@ -46,6 +46,31 @@ function kuveytTurkConfig(env = process.env) {
 const validOrderId = (id) => typeof id === "string" && /^[A-Za-z0-9-]{1,40}$/.test(id);
 const validAmount = (amount) => Number.isSafeInteger(amount) && amount > 0;
 
+// Establish TLS without transmitting an order, credentials or card data.
+// Cache a short-lived result for concurrent checkouts. This is a connectivity
+// gate only. Merchant approval is still determined by the signed bank calls.
+function bankReachable(config, connect = require("node:tls").connect) {
+  const host = new URL(endpoints[config.environment].payment).hostname;
+  let probe, expires = 0;
+  return () => {
+    if (probe && expires > Date.now()) return probe;
+    expires = Date.now() + 30000;
+    probe = new Promise((resolve) => {
+      const socket = connect({ host, servername: host, port: 443, rejectUnauthorized: true });
+      const timer = setTimeout(() => finish(false), 2800);
+      function finish(ok) {
+        clearTimeout(timer);
+        resolve(ok);
+        socket.destroy();
+      }
+      socket.once("secureConnect", () => finish(socket.authorized === true));
+      socket.once("error", () => finish(false));
+      socket.once("close", () => { clearTimeout(timer); resolve(false); });
+    });
+    return probe;
+  };
+}
+
 function kuveytTurkClient(config, request = fetch) {
   const urls = endpoints[config?.environment];
   if (!urls) throw new Error("Unknown Kuveyt Türk environment");
@@ -112,7 +137,12 @@ function kuveytTurkClient(config, request = fetch) {
       amount: value, orderId, merchantOrderId, successUrl: okUrl, failUrl, md,
     };
     const data = JSON.parse(await post(urls.provision, body));
-    const sameOrder = data.MerchantOrderId == null || String(data.MerchantOrderId) === merchantOrderId;
+    const sameOrder = String(data.MerchantOrderId) === merchantOrderId;
+    if (!safeCode(data.ResponseCode) || (data.ResponseCode === "00" &&
+        (!sameOrder || (data.Amount != null && String(data.Amount) !== value) ||
+         (data.OrderId != null && String(data.OrderId) !== String(orderId))))) {
+      throw new Error("Unverified bank provision response");
+    }
     return {
       approved: data.ResponseCode === "00" && sameOrder,
       code: safeCode(data.ResponseCode), message: safeMessage(data.ResponseMessage),
@@ -125,4 +155,4 @@ function kuveytTurkClient(config, request = fetch) {
 const safeCode = (code) => (typeof code === "string" && /^[\w-]{1,40}$/.test(code) ? code : null);
 const safeMessage = (text) => (typeof text === "string" ? text.replace(/[^\p{L}\p{N} .,:;()'/-]/gu, "").slice(0, 160) : null);
 
-module.exports = { endpoints, hashData, kuveytTurkConfig, kuveytTurkClient };
+module.exports = { bankReachable, endpoints, hashData, kuveytTurkConfig, kuveytTurkClient };
