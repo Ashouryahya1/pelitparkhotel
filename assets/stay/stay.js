@@ -260,7 +260,7 @@
         style.onerror = reject;
       });
       document.head.append(style);
-      bookingLoad = Promise.all([import(bookingAssets.bookingJs.split("?")[0] + "?v=direct27b"), loaded]);
+      bookingLoad = Promise.all([import(bookingAssets.bookingJs.split("?")[0] + "?v=neutral28"), loaded]);
     }
     bookingLoad.then(([module]) => {
       if (!isBooking()) return;

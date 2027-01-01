@@ -14,7 +14,7 @@ const day = 86400000;
 
 // ElektraWeb requires a numeric title for each guest. Zero is a valid choice.
 function guestTitleId(title) {
-  return title === "mr" ? 0 : title === "ms" ? 1 : null;
+  return title === "mr" ? 0 : title === "ms" ? 1 : title == null || title === "" || title === "na" ? 1 : null;
 }
 
 function hotelDay() {
@@ -63,10 +63,11 @@ function guestListFor(stay, rate, guest) {
     if (!provisional && (!validName(person?.first) || !validName(person?.last))) return null;
     const child = i >= stay.adults;
     // The API requires a numeric title even for provisional adults.
-    const title = child ? 2 : provisional ? 0 : guestTitleId(person.title);
+    const neutralLead=guest.title==null||guest.title===""||guest.title==="na";
+    const title = child ? 2 : provisional ? (neutralLead?1:0) : guestTitleId(person.title);
     if (title === null) return null;
     const entry = provisional
-      ? { "title-id": title, name: "Misafir", surname: String(i + 1) }
+      ? { "title-id": title, name: child || !neutralLead ? "Misafir" : "NONAME", surname: child || !neutralLead ? String(i + 1) : "NONAME" }
       : { "title-id": title, name: person.first.trim(), surname: person.last.trim() };
     if (i === 0) entry.phone = phone;
     if (i === 0 || child) {
@@ -282,6 +283,11 @@ function createProvider(config, request = fetch, onReject = () => {}) {
   async function reserve(stay, rate, guest, voucher) {
     const guests = guestListFor(stay, rate, guest);
     if (!guests) return { status: "invalid" };
+    const neutralIndices = Array.from({length:stay.adults},(_,i)=>i).filter(i=>{
+      const title=i===0?guest.title:guest.companions ? guest.companions[i-1]?.title : guest.title;
+      return title==null||title===""||title==="na";
+    });
+    if(neutralIndices.length&&!config.frontOffice)return {status:"invalid"};
     const session = await getSession();
     const response = await request(api + "/hotel/" + config.hotel + "/createReservation", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
@@ -291,6 +297,7 @@ function createProvider(config, request = fetch, onReject = () => {}) {
         "total-price": rate.offer.total, "room-count": 1, "adult-count": stay.adults,
         "check-in": stay.from, "check-out": stay.to,
         "guest-list": guests,
+        ...(neutralIndices.length ? {"send-notification":false} : {}),
         "elder-child-count": rate.pax?.["elder-child-count"] ?? 0,
         "younger-child-count": rate.pax?.["younger-child-count"] ?? 0,
         "baby-count": rate.pax?.["baby-count"] ?? 0,
@@ -305,6 +312,12 @@ function createProvider(config, request = fetch, onReject = () => {}) {
     const reference = String(data?.["reservation-id"]);
     if (/^[1-9]\d{0,14}$/.test(reference)) {
       const created = response.ok && data.success === true;
+      if(neutralIndices.length){
+        if(!created)return {status:"unknown",reference,neutralPending:true};
+        const office=await config.frontOffice({reference,voucher,stay,rate,expectedGuests:guests,neutralIndices});
+        if(!["updated","neutral_verified"].includes(office))return {status:"unknown",reference,office,neutralPending:true};
+        return {status:await verify(reference,voucher,stay,rate),reference,office};
+      }
       const status = isOffer(data) ? "not_booked" : created ? await verify(reference, voucher, stay, rate) : "unknown";
       if (created && status === "not_booked" && config.frontOffice) {
         // The PMS lookup must identify exactly one new offer before writing.

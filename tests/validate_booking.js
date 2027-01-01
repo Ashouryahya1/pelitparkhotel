@@ -75,8 +75,9 @@ function savedRow(body, id) {
 async function testRates() {
   assert(validStay(stay));
   assert(validGuest(guest));
-  assert(!validGuest(profile));
-  for (const title of ["", 0, 1, "child", ["ms"], null]) assert(!validGuest({ ...guest, title }));
+  assert(validGuest(profile));
+  for (const title of ["", null, "na"]) assert(validGuest({ ...guest, title }));
+  for (const title of [0, 1, "child", ["ms"]]) assert(!validGuest({ ...guest, title }));
   for (const invalid of [{ from: date(-1) }, { to: stay.from }, { adults: 0 }, { ages: [null] }, { ages: [13] }, { to: date(800) }]) {
     assert(!validStay({ ...stay, ...invalid }));
   }
@@ -139,7 +140,7 @@ async function testRates() {
   assert.equal((await live.confirm({ ...input, index: -1 })).status, "invalid");
   assert.equal((await live.confirm({ ...input, guest: {} })).status, "invalid");
   assert.equal((await live.confirm({ ...input, guest: profile })).status, "invalid");
-  for (const companions of [[], [companion], [companion, child(5)], [{ ...companion, title: "" }, child(3)], [null, child(3)]]) {
+  for (const companions of [[], [companion], [companion, child(5)], [null, child(3)]]) {
     assert.equal((await live.confirm({ ...input, guest: { ...guest, companions } })).status, "invalid");
   }
   for (const childBirthdays of [[], [null], ["2024-02-31"], [date(1)], [child(4).birthday], [child(3).birthday, child(3).birthday]]) {

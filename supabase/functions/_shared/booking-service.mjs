@@ -32,7 +32,7 @@ function publicResult(result) {
     const status = result.status === "not_booked" ? "not_booked" : "unknown";
     return validReference(result.reference) ? { status, reference: String(result.reference) } : { status };
   }
-  const { checkoutRate, ...visible } = result;
+  const { checkoutRate, neutralPending, ...visible } = result;
   return visible;
 }
 
@@ -100,7 +100,7 @@ function bookingService(provider, live = false, store = memoryStore()) {
         return { status: "not_booked", reference: String(response.reference), index, ...(response.office ? { office: response.office } : {}) };
       }
       if (response.status === "unknown" && validReference(response.reference)) {
-        return { status: "unknown", reference: String(response.reference), index, ...(response.office ? { office: response.office } : {}) };
+        return { status: "unknown", reference: String(response.reference), index, ...(response.office ? { office: response.office } : {}), ...(response.neutralPending ? {neutralPending:true} : {}) };
       }
       if (response.status === "confirmed" && validReference(response.reference)) return confirmed(stay, fresh, response.reference);
       return { status: response.status === "declined" ? "declined" : "unknown" };
@@ -127,6 +127,7 @@ function bookingService(provider, live = false, store = memoryStore()) {
     if (!quote) return { status: "expired" };
     const saved = await quote.result;
     if (saved?.status === "confirmed") return publicResult(saved);
+    if(saved?.neutralPending===true)return publicResult(saved);
     if (saved?.status === "not_booked") {
       const rate = Number.isSafeInteger(saved.index) && quote.rates[saved.index];
       if (input.recheck !== true || !rate || !validReference(saved.reference)) return publicResult(saved);

@@ -42,10 +42,6 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
   const field = (key, auto, type = "text") => `<label class="bk-${key}">${b[key]}
     <input name="${key}" type="${type}" autocomplete="${auto}" required maxlength="${type === "tel" ? 25 : 60}"
       dir="${type === "text" ? "auto" : "ltr"}" ${type === "tel" ? 'placeholder="+90 …" inputmode="tel"' : type === "date" ? 'max="' + iso(today()) + '"' : ""}></label>`;
-  const titles = `<div class="bk-titles" role="radiogroup" aria-label="${b.salutation}" aria-required="true">
-    <label><input type="radio" name="title" value="mr" required><span>${b.mr}</span></label>
-    <label><input type="radio" name="title" value="ms" required><span>${b.ms}</span></label>
-  </div>`;
   const whatsapp = `<a href="${wa}" aria-label="WhatsApp" target="_blank" rel="noopener noreferrer">${icon("chat")}<span>WhatsApp</span></a>`;
   const mobile = matchMedia("(max-width: 850px)");
   const query = () => ({ from: iso(stay.start), to: iso(stay.end), adults: stay.adult, ages: stay.ages, lang });
@@ -87,7 +83,6 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
             <div class="bk-contact-head">
               <button type="button" class="bk-change" data-bk="back">${icon("left")}${b.change}</button>
               <h3>${b.details}</h3>
-              ${titles}
             </div>
             <div class="bk-social" hidden></div>
             <div class="bk-fields">
@@ -414,8 +409,7 @@ export function bookingPage({ stay, t, lang, locale, icon, dateLabel, nights, pe
     if (stay.child) guest.childBirthdays = stay.childBirthdays;
     guest.phone = guest.phone.trim().replace(/[٠-٩]/g, (v) => v.charCodeAt(0) - 1632)
       .replace(/[۰-۹]/g, (v) => v.charCodeAt(0) - 1776);
-    const valid = ["mr", "ms"].includes(guest.title) &&
-      [guest.first, guest.last].every((s) => /\p{L}/u.test(s) && !/[<>\p{C}]/u.test(s)) &&
+    const valid = [guest.first, guest.last].every((s) => /\p{L}/u.test(s) && !/[<>\p{C}]/u.test(s)) &&
       /^\+?[\d ()-]{7,25}$/.test(guest.phone) && /^\d{7,15}$/.test(guest.phone.replace(/\D/g, "")) &&
       guest.birthday <= iso(today());
     const error = get(".bk-error");
