@@ -1,6 +1,6 @@
 # Pelit Park Hotel booking
 
-GitHub Pages serves the website in eight languages. The hotel’s payment host provides rates, confirmation and status at /api/booking/. If the first rate lookup fails, the browser can obtain a new quote from the existing Supabase Edge Function. Confirmations and status checks always stay with the service that issued that quote. A backup quote supports payment at the hotel only. No ElektraWeb credentials reach a browser.
+GitHub Pages serves the website in eight languages. The hotel’s payment host forwards rates, confirmation and status to the hotel’s booking function. Both the primary and backup use the same short-lived quote and atomic claim. The payment host alone can issue a Kuveyt Türk checkout link. No ElektraWeb credentials reach the browser.
 
 ## Production
 
@@ -8,7 +8,7 @@ The public website completes checkout in its own form. Errors and empty results 
 
 - The function in `supabase/functions/pelit-web-booking` and the Node server import the same rate, validation and reservation code from `supabase/functions/_shared`. The production endpoints under `/functions/v1/pelit-web-booking/` accept POST requests for `rates`, `confirm` and `status`.
 - Use the hotel's sales project. The private `pelit_booking` schema is already provisioned. The SQL file in `supabase/migrations` is for a fresh installation with pg_cron. Avoid pushing unrelated migrations or deploying all functions.
-- Configure [Edge Function secrets](https://supabase.com/docs/guides/functions/secrets) outside Git. `PP_WEB_ELEKTRA_KEY_B64` holds the base64-encoded ElektraWeb API key. Treat it like the original secret. `PP_WEB_LIMIT_SALT` is an independent random secret. Set `PP_WEB_MODE` to `live` for direct reservations. Setting it to `preview` disables direct writes and routes the public UI to the existing hotel engine. Deploy only `pelit-web-booking` after changing function code.
+- Configure [Edge Function secrets](https://supabase.com/docs/guides/functions/secrets) outside Git. `PP_WEB_ELEKTRA_KEY_B64` holds the base64-encoded ElektraWeb API key. Treat it like the original secret. `PP_WEB_LIMIT_SALT` is an independent random secret. Set `PP_WEB_MODE` to `live` for direct reservations. Setting it to `preview` disables direct writes. Deploy only `pelit-web-booking` after changing function code. Keep `ELEKTRA_SALES_CREDENTIALS` only in the sales project. The function checks both the operator and hotel before using the existing front-office permissions.
 - The handler checks the site origin and [publishable API key](https://supabase.com/docs/guides/functions/auth), limits requests, and requires a short-lived server-issued ticket for confirmation. A single atomic update claims the ticket across workers. Temporary records include the stay, offer IDs, prices and result. Guest names, birth date and telephone are sent to ElektraWeb only for confirmation. They are excluded from the quote store and application logs. Request limits use keyed hashes that change every minute. Cleanup runs every five minutes.
 - Verify rates from the Arabic and Turkish live pages after publishing. Avoid pressing the confirmation button during routine checks. Keep test bookings in local preview unless the hotel explicitly arranges a real test.
 
@@ -28,11 +28,11 @@ Run `node tests/validate_booking.js` for isolated tests, or `npm test` for the s
 - For a direct booking with children the guest picker asks for each child's birth date once and calculates age on arrival. Only ages are included in price searches and session storage. A reloaded search needs the birth dates again. The server checks the arrival ages against the quote and includes the original dates and child or infant titles when booking. No nationality, country, gender field, email or identity number is sent.
 - Provider rejections are logged with the HTTP status, a short error code when supplied, and allowlisted field names. The application discards free-text errors and guest values. A response containing a reservation ID without a clear confirmation requires manual reconciliation.
 - ElektraWeb issues IDs for both offers and bookings. A successful create triggers a read of the **Reservation** list for the exact ID and dates, with one retry for delayed visibility. Verification checks hotel, original voucher, arrival, departure, room count and code, guest count, meal plan, rate type, TRY total within one kuruş and zero paid. Only an active match can issue a confirmation.
-- An explicit **Teklif**, **Offer** or affirmative `is-offer` flag blocks confirmation, even if another status field says Reservation. Two successful empty reads of the active list also produce the outcome `not_booked`. Empty reads alone cannot identify the exact PMS state. Guests see a failed booking, a support reference and a button to contact reception immediately. On the primary service an open form can recheck the reference for the lifetime of its ticket. A conversion in the PMS must match the original voucher and all the original terms. This read never creates or modifies a reservation. Only a verified active record unlocks the confirmation, PDF and any payment option. The WhatsApp link drafts a message with the reference. The guest chooses whether to send it.
+- When a successful create explicitly identifies an offer or two clean reads return no active record, the server checks the just-created card using the hotel, voucher and ID. Only an exact state 8 match for this stay, occupancy, room and meal can be promoted to Reservation (2). It updates only the status once during the claim, then rechecks the Booking API. A status request never writes to ElektraWeb. The browser cannot target an existing card. [ElektraWeb’s conversion instructions](https://support.elektraweb.com/faq/mod-1-front-office/sss-20261230-2925) describe this status change.
 - A failed read or inconsistent reservation details produce `unknown`. If a reference is available the browser checks `/status` with the original ticket while the dialog remains open. The server uses the saved reference and selected rate. The first definitive result replaces the uncertain outcome atomically. Only the outcome status and reference are logged for follow-up. Never repeat creation in response to uncertainty.
-- When contacted, reception should check [the Teklif tab](https://support.elektraweb.com/faq/mod-1-front-office/elektra-faq-2542) and the active reservation list before taking action. Check availability, price and terms with the guest before approving an offer. Avoid creating a duplicate.
+- A failed conversion cannot unlock payment or a PDF. The private outcome can retain a short stage code, with no guest data or upstream response. Never repeat a create to recover a missing response.
 - Only the Turkish page displays the marriage booklet notice. It is a property instruction, with no extra checkbox.
-- In an outage the external fallback receives dates, adult count and child ages. Room and guest details are not sent in the link.
+- Guests stay on the hotel website if a rate lookup or a confirmation fails. The backup client uses the same booking function and offers payment at arrival.
 
 ## Guest confirmation
 
@@ -42,6 +42,10 @@ Run `node tests/validate_booking.js` for isolated tests, or `npm test` for the s
 - Check the address, phone and arrival times against `data/hotel-facts.json` when property information changes. The tests check these fields and the terms for all eight languages. The browser loads the PDF renderer only when requested.
 
 ## Provider verification
+
+On 1 January 2027 an authorized pay-at-hotel test appeared in the active Reservation list with the original voucher, zero paid and a one-kuruş provider rounding difference. The test was cancelled immediately. A separate read verified the cancellation. Run `node tests/validate_office.js` to check the status guard and server-side payment handoff offline.
+
+### Earlier checks
 
 On 30 December 2026 the hotel authorized a temporary, refundable Economy request for one adult, room only. ElektraWeb rejected the first request with HTTP 400 and error `1002-R` for a missing `guest-list[0].title-id`. No reservation was created by that request. With an adult title specified, the same stay received an ID without a nationality, country, gender field or email. The request used `payment-type=2` (documented unpaid value) and the pay-at-hotel note. No card data was used.
 

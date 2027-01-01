@@ -287,8 +287,14 @@ function createProvider(config, request = fetch, onReject = () => {}) {
     const data = await response.json();
     const reference = String(data?.["reservation-id"]);
     if (/^[1-9]\d{0,14}$/.test(reference)) {
-      if (isOffer(data)) return { status: "not_booked", reference };
-      const status = response.ok && data.success === true ? await verify(reference, voucher, stay, rate) : "unknown";
+      const created = response.ok && data.success === true;
+      const status = isOffer(data) ? "not_booked" : created ? await verify(reference, voucher, stay, rate) : "unknown";
+      if (created && status === "not_booked" && config.frontOffice) {
+        // The PMS lookup must identify exactly one new offer before writing.
+        // Never accept the update acknowledgement as a booking confirmation.
+        const office = await config.frontOffice({ reference, voucher, stay, rate });
+        return { status: await verify(reference, voucher, stay, rate), reference, office };
+      }
       return { status, reference };
     }
     const info = rejectionInfo(response.status, data);

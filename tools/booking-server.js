@@ -5,6 +5,7 @@ const path = require("node:path");
 const { bookingConfig } = require("./lib/booking-config");
 const { createProvider } = require("../supabase/functions/_shared/elektra-booking.mjs");
 const { bookingService, memoryStore } = require("../supabase/functions/_shared/booking-service.mjs");
+const { hotelBookings } = require("./lib/hotel-bookings");
 const { profileRoutes } = require("./lib/booking-profiles");
 const { paths: paymentPaths, kuveytTurkCheckout } = require("./lib/payment-gateway");
 const { paymentOptions } = require("./lib/payment-options");
@@ -221,6 +222,9 @@ if (require.main === module) {
     const { DatabaseSync } = require("node:sqlite");
     checkout = kuveytTurkCheckout(new DatabaseSync(file), kuveytTurkClient(pos), origin);
     service = withPayments(service, store, checkout, { available: bankReachable(pos) });
+  }
+  if (live && new URL(origin).origin === "https://pay.pelitparkhotel.com") {
+    service = hotelBookings({ checkout, available: pos && bankReachable(pos) });
   }
   const server = createServer(service, origin, { checkout, trustProxy: process.env.TRUST_PROXY === "1" });
   server.listen(port, "127.0.0.1", () => {

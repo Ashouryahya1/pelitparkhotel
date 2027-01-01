@@ -13,7 +13,15 @@ function confirmed(stay, rate, reference) {
     adults: stay.adults, children: stay.ages.length, room, breakfast, refundable, days, penalty,
   };
   const checkoutRate = { offer: { total: rate.offer.total, refundable }, nightlyNet: rate.nightlyNet };
-  return { status: "confirmed", reference: String(reference), checkoutRate, payment: splitPayment(rate, "arrival"), confirmation };
+  const payment = splitPayment(rate, "arrival");
+  // Send only the validated deposit amount to the payment host. Keep
+  // the private rate breakdown and provider IDs in the quote store.
+  const nights = (Date.parse(stay.to) - Date.parse(stay.from)) / 86400000;
+  if (refundable === true && nights > 1 && rate.nightlyNet?.length === nights) {
+    try { payment.firstNight = splitPayment(rate, "first_night").now; } catch { /* full amount only */ }
+  }
+  return { status: "confirmed", reference: String(reference), checkoutRate, payment, confirmation,
+    language: stay.lang || "tr" };
 }
 
 function publicResult(result) {
@@ -90,10 +98,10 @@ function bookingService(provider, live = false, store = memoryStore()) {
     try {
       const response = await provider.reserve(stay, fresh, guest, voucherFor(ticket));
       if (response.status === "not_booked" && validReference(response.reference)) {
-        return { status: "not_booked", reference: String(response.reference), index };
+        return { status: "not_booked", reference: String(response.reference), index, ...(response.office ? { office: response.office } : {}) };
       }
       if (response.status === "unknown" && validReference(response.reference)) {
-        return { status: "unknown", reference: String(response.reference), index };
+        return { status: "unknown", reference: String(response.reference), index, ...(response.office ? { office: response.office } : {}) };
       }
       if (response.status === "confirmed" && validReference(response.reference)) return confirmed(stay, fresh, response.reference);
       return { status: response.status === "declined" ? "declined" : "unknown" };
